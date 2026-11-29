@@ -1,7 +1,7 @@
 """Turn a guitar recording or a MIDI file into tablature.
 
 Pipeline: [audio -> validate -> FFmpeg -> Basic Pitch ->] notes ->
-cleanup (octave ghosts, ringing open strings, low thumps, shared onsets) -> string/fret
+cleanup (octave ghosts, ringing open strings, low thumps, shared onsets, quiet blips) -> string/fret
 assignment ->
 plain-text tab + metrics.
 
@@ -105,6 +105,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-ring-filter", action="store_true", help="Keep ringing open-string notes")
     parser.add_argument("--no-thump-filter", action="store_true", help="Keep quiet low notes under louder ones")
     parser.add_argument("--no-onset-filter", action="store_true", help="Audio only: keep quieter notes that start together with another")
+    parser.add_argument("--no-blip-filter", action="store_true", help="Audio only: keep short notes much quieter than the rest")
     parser.add_argument("--width", type=int, default=DEFAULT_WIDTH, help="Wrap tab lines at this width")
     parser.add_argument("--out-dir", default="outputs", help="Where to write audio/MIDI artifacts")
     parser.add_argument("--skip-preprocess", action="store_true", help="Audio only: skip FFmpeg")
@@ -159,6 +160,7 @@ def main(argv: list[str] | None = None) -> int:
         low_thumps=not args.no_thump_filter,
         # A MIDI file's simultaneous notes are written, not misheard.
         shared_onsets=source["type"] == "audio" and not args.no_onset_filter,
+        quiet_blips=source["type"] == "audio" and not args.no_blip_filter,
     )
     detected, notes = len(notes), cleanup.kept
     sound = None

@@ -4,6 +4,7 @@ import pytest
 
 from pipeline.midi_parser import NoteEvent
 from tab.cleanup import (
+    BlipFilterSettings,
     CleanupResult,
     GhostFilterSettings,
     OnsetFilterSettings,
@@ -12,6 +13,7 @@ from tab.cleanup import (
     clean_notes,
     remove_low_thumps,
     remove_octave_ghosts,
+    remove_quiet_blips,
     remove_ringing_open_strings,
     remove_shared_onsets,
 )
@@ -249,9 +251,40 @@ def test_clean_notes_runs_each_enabled_filter() -> None:
     result = clean_notes(notes, BOARD)
     assert result.kept == [real, fretted, melody, loud]
     assert result.removed == {"octave_ghost": [ghost], "ringing_open_string": [ringing], "low_thump": [thump],
-                              "shared_onset": [shared]}
+                              "shared_onset": [shared], "quiet_blip": []}
 
-    assert clean_notes(notes, BOARD, octave_ghosts=False, low_thumps=False, shared_onsets=False).removed == {
+    assert clean_notes(notes, BOARD, octave_ghosts=False, low_thumps=False, shared_onsets=False,
+                       quiet_blips=False).removed == {
         "ringing_open_string": [ringing]
     }
-    assert clean_notes(notes, BOARD, False, False, False, False) == CleanupResult(sorted(notes), {})
+    assert clean_notes(notes, BOARD, False, False, False, False, False) == CleanupResult(sorted(notes), {})
+
+
+def test_short_quiet_note_far_below_the_typical_level_is_removed() -> None:
+    melody = [note(i * 1.0, 60 + i, 90) for i in range(6)]
+    blip = NoteEvent(0.5, 0.7, 43, 50)  # 0.2 s at 50, median 90
+    result = remove_quiet_blips([*melody, blip])
+    assert result.removed == [blip]
+    assert result.kept == melody
+
+
+@pytest.mark.parametrize(
+    "candidate",
+    [NoteEvent(0.5, 0.9, 43, 50),  # long enough to be played
+     NoteEvent(0.5, 0.7, 43, 60)],  # not quiet enough (60 >= 0.65 * 90)
+)
+def test_long_or_not_so_quiet_notes_are_kept(candidate: NoteEvent) -> None:
+    melody = [note(i * 1.0, 60 + i, 90) for i in range(6)]
+    assert remove_quiet_blips([*melody, candidate]).removed == []
+
+
+def test_blips_need_enough_notes_for_a_median() -> None:
+    few = [note(0.0, 60, 100), NoteEvent(0.5, 0.6, 43, 20)]
+    assert remove_quiet_blips(few).removed == []
+    assert remove_quiet_blips(few, BlipFilterSettings(min_notes=2)).removed == [few[1]]
+
+
+@pytest.mark.parametrize("kwargs", [{"max_velocity_ratio": 0}, {"max_duration_s": 0}, {"min_notes": 0}])
+def test_invalid_blip_settings_are_rejected(kwargs: dict[str, float]) -> None:
+    with pytest.raises(ValueError):
+        BlipFilterSettings(**kwargs)

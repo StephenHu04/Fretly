@@ -8,6 +8,8 @@
 - Low thumps: short, quiet low notes (mostly G2) under a louder note, from
   the guitar body or the pick attack (decision 014).
 - Shared onsets: with single notes, one pluck starts one note (decision 020).
+- Quiet blips: short notes far quieter than the clip's typical note, from
+  handling noise and the body, mostly before the first note (decision 024).
 
 Left in, all of them become notes nobody played.
 """
@@ -16,6 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from statistics import median
 
 from pipeline.midi_parser import NoteEvent
 from tab.fretboard import Fretboard
@@ -209,6 +212,43 @@ def remove_shared_onsets(notes: Iterable[NoteEvent], settings: OnsetFilterSettin
 
 
 @dataclass(frozen=True)
+class BlipFilterSettings:
+    # Chosen on the 13 reference clips (2026-11-28): 13 extras, no played notes.
+    max_velocity_ratio: float = 0.65  # of the median velocity of the notes
+    max_duration_s: float = 0.3
+    min_notes: int = 5  # fewer notes don't give a meaningful median
+
+    def __post_init__(self) -> None:
+        if not 0 < self.max_velocity_ratio <= 1:
+            raise ValueError("max_velocity_ratio must be in (0, 1]")
+        if self.max_duration_s <= 0 or self.min_notes < 1:
+            raise ValueError("max_duration_s must be positive and min_notes at least 1")
+
+
+def remove_quiet_blips(notes: Iterable[NoteEvent], settings: BlipFilterSettings | None = None) -> FilterResult:
+    """Drop short notes much quieter than the typical note in the clip.
+
+    On phone recordings handling noise and the guitar body show up as short,
+    quiet low notes, often before the first real one, with no louder note to
+    compare against (unlike low thumps). Assumes a clip of single notes played
+    at a fairly even level; off for MIDI, and must be revisited for chords (3.9).
+    """
+    settings = settings or BlipFilterSettings()
+    ordered = sorted(notes)
+    if len(ordered) < settings.min_notes:
+        return FilterResult(ordered, [])
+    limit = settings.max_velocity_ratio * median(n.velocity for n in ordered)
+    kept: list[NoteEvent] = []
+    removed: list[NoteEvent] = []
+    for note in ordered:
+        if note.velocity < limit and note.duration_s < settings.max_duration_s:
+            removed.append(note)
+        else:
+            kept.append(note)
+    return FilterResult(kept, removed)
+
+
+@dataclass(frozen=True)
 class CleanupResult:
     kept: list[NoteEvent]
     removed: dict[str, list[NoteEvent]]  # reason -> notes removed for it
@@ -221,8 +261,13 @@ def clean_notes(
     ringing_open_strings: bool = True,
     low_thumps: bool = True,
     shared_onsets: bool = True,
+    quiet_blips: bool = True,
 ) -> CleanupResult:
-    """Run the enabled filters in order and report what each one removed."""
+    """Run the enabled filters in order and report what each one removed.
+
+    Quiet blips run last, so the median velocity is taken over notes the other
+    filters kept.
+    """
     kept = sorted(notes)
     removed: dict[str, list[NoteEvent]] = {}
     if octave_ghosts:
@@ -237,4 +282,7 @@ def clean_notes(
     if shared_onsets:
         result = remove_shared_onsets(kept)
         kept, removed["shared_onset"] = result.kept, result.removed
+    if quiet_blips:
+        result = remove_quiet_blips(kept)
+        kept, removed["quiet_blip"] = result.kept, result.removed
     return CleanupResult(kept, removed)
