@@ -5,11 +5,14 @@ import subprocess
 import sys
 from pathlib import Path
 
+import numpy as np
 import pretty_midi
 import pytest
 
 from pipeline import transcribe as transcribe_module
 from scripts.make_tab import main
+from tab.fretboard import Fretboard
+from tab.string_model import FEATURE_COUNT, Profile, StringModel
 from tests.conftest import WriteTone
 from tests.test_transcribe import FakePredict
 
@@ -150,13 +153,15 @@ def test_scripts_run_as_commands(script: str) -> None:
 def test_profile_needs_audio_and_the_optimizer(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     midi = write_midi(tmp_path / "riff.mid", HIGH_RUN)
     profile = tmp_path / "profile.json"
-    profile.write_text('{"version": 1, "tuning": [64, 59, 55, 50, 45, 40], "model": {}}', encoding="utf-8")
+    n = FEATURE_COUNT - 1
+    model = StringModel(np.zeros(n + 1), np.ones(n + 1), np.zeros((6, 2, n)), np.eye(n))
+    Profile(model, Fretboard().tuning, {}).save(profile)
     with pytest.raises(SystemExit):
         main([str(midi), "--profile", str(profile), "--method", "baseline"])
     assert "need the optimizer" in capsys.readouterr().err
     with pytest.raises(SystemExit):
         main([str(midi), "--profile", str(profile)])
-    assert "profile" in capsys.readouterr().err
+    assert "--profile needs audio" in capsys.readouterr().err
 
 
 def test_unreadable_profile_is_reported(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
