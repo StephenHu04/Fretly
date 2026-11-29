@@ -238,8 +238,11 @@ since it takes audio too and detects the input type from the extension.
     a trial of telling the string from the sound (022): not built in, see there.
   - 2026-11-26: string from the sound, with a calibration recording of the
     player's guitar (decision 023). Fresh clips, in tab: 16/36 to 29/36.
-  - Next, in order: extra notes on slowly played clips (29 on the fresh clips,
-    precision 55%); a misheard note shouldn't drag the hand (`no_chord3`);
+  - 2026-11-28: quiet-blip filter (decision 024): fresh-clip extras 29 to 20,
+    no played notes removed. Splits of one note into two were looked at and
+    left alone: fast real repeats look the same (no_chord5/6).
+  - Next, in order: the first note has no context, so it falls back to open
+    position (`pent5`); a misheard note shouldn't drag the hand (`no_chord3`);
     hand span wider above fret 7. New fresh clips for any further tuning.
 
   There are only three distinct phrases so far (`no_chord2` and `no_chord6`

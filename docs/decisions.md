@@ -658,3 +658,35 @@ then score fresh clips once.
   own profile. Must be revisited for chords (3.9): features assume one note
   sounding at a time.
 
+---
+
+## 024 — Drop quiet blips
+
+**Date:** 2026-11-28 · **Status:** Accepted
+
+**Context.** The fresh clips had 29 extra notes (precision 55%). Listing them
+showed two kinds: short, quiet low notes, often before the first note
+(handling noise and the body), and one sustained note split into two at the
+same pitch.
+
+**Decision.** For audio, after the other filters, drop a note shorter than
+0.3 s whose velocity is below 0.65 times the clip's median (clips of 5 notes
+or more). The thresholds were chosen after looking at all 13 reference clips,
+where they catch 13 extras and no played notes; so the fresh clips are now
+development clips too, and the next recordings are the test. Off for MIDI;
+must be revisited for chords (3.9).
+
+**Not done: merging split notes.** A same-pitch note starting where another
+ends is an extra in 12 of 14 cases, but the other 2 are real fast repeats
+(C#4 twice in `no_chord5` and `no_chord6`), and neither the overall level nor
+the note's own harmonics rise at those repeats. A split costs little in the
+tab, because the copy usually lands in the same place.
+
+**Consequences.** Extras: 16 to 11 on the 8 main clips, 29 to 20 on the
+fresh clips, no played notes lost. In tab with the profile: main 102 to 101,
+older holdout 16 of 17 (unchanged), fresh 29 to 33 of 36 (fresh2 7 to 11).
+Without the profile: main 93 to 92, fresh 16 (unchanged). The loss is
+`pent5`'s first note: the removed blips had pulled the hand low, so G3 landed
+on the D string by chance; with nothing before it, it now goes to the open G
+string.
+

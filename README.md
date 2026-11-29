@@ -368,7 +368,9 @@ End to end (in tab, balanced style, `--max-fret 19`), measured 2026-11-26:
 The fresh clips were recorded after the calibration, with their tabs written
 first and committed before scoring; the settings were fixed beforehand. They
 are the result to trust. The others were used while developing the filters,
-weights and this model's features. A profile belongs to one guitar, set of
+weights and this model's features. With the quiet-blip filter added
+afterwards (decision 024), the fresh clips score 33/36 with the profile; that
+filter was chosen on them, so they no longer count as fresh. A profile belongs to one guitar, set of
 strings, microphone and room; anything else needs its own calibration.
 
 ### Known limitations
@@ -413,11 +415,12 @@ player on 52% of notes; the best of two (chosen by knowing the answer) matches
 offer, not accuracy.
 
 Audio goes through transcription first (as in the previous section); MIDI
-files skip it. Then four cleanup filters remove notes nobody played: octave
+files skip it. Then five cleanup filters remove notes nobody played: octave
 ghosts (`--no-ghost-filter` keeps them), open strings ringing after a
 finger lifts (`--no-ring-filter`), quiet low thumps under a louder note
 (`--no-thump-filter`) and, for audio, quieter notes starting together with a
-louder one (`--no-onset-filter`). Each remaining note gets a string and fret,
+louder one (`--no-onset-filter`) and short notes far quieter than the rest of
+the clip, mostly handling noise before the first note (`--no-blip-filter`). Each remaining note gets a string and fret,
 and the result prints as tab with playability metrics:
 
 ```text
@@ -570,7 +573,7 @@ backend/
   pipeline/run.py                validate -> preprocess -> transcribe in one call
   tab/fretboard.py               tuning, positions, candidate string/fret positions
   tab/cleanup.py                 cleanup filters: octave ghosts, ringing open strings, low thumps,
-                                 shared onsets
+                                 shared onsets, quiet blips
   tab/assign.py                  assignment types and the lowest-fret baseline
   tab/metrics.py                 playability metrics (shifts, stretch, travel)
   tab/optimizer.py               dynamic programming (Viterbi) string/fret optimizer
