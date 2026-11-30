@@ -187,3 +187,12 @@ def test_pins_beat_the_sound_and_alternatives_use_it() -> None:
     assert pinned.notes[0].position == Position(3, 5)
     first = alternatives(RIFF, BOARD, 2, sound=target)[0]
     assert first == assign_optimized(RIFF, BOARD, sound=target)
+
+
+def test_unreadable_audio_is_a_value_error(tmp_path: Path) -> None:
+    from tab.string_model import read_samples
+
+    bad = tmp_path / "clip.m4a"
+    bad.write_bytes(b"not audio")
+    with pytest.raises(ValueError, match="skip-preprocess"):
+        read_samples(bad)

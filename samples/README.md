@@ -1,7 +1,8 @@
 # Sample recordings
 
 Local guitar recordings for manual testing. Audio files in this folder are
-git-ignored to keep the repository small; only this README is committed.
+git-ignored to keep the repository small; reference tabs (`*.tab.txt`) and the
+sound profile (`calibration/profile.json`) are committed.
 
 ## Recording a test clip
 
@@ -25,3 +26,12 @@ python scripts/inspect_audio.py ../samples/clean_melody_01.wav
 ```
 
 (run from `backend/` with the virtual environment active).
+
+## Folders
+
+- `audio_clips/`: clips with reference tabs, used while developing.
+- `holdout/`: clips kept back for a final check; `evaluate.py` skips them
+  unless given `--holdout` or their paths.
+- `calibration/`: one recording per string (open to fret 12) for
+  `scripts/calibrate.py`, and the profile it writes.
+

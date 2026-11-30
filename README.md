@@ -13,13 +13,14 @@ An end-to-end audio-to-tablature transcription engine combining polyphonic pitch
 - Phase 1 (environment, audio inspection): done.
 - Phase 2 (audio → MIDI): pipeline works end to end, is
   [benchmarked](#benchmarking), and has been checked against
-  [eight real recordings](#observed-on-real-recordings) (97% of played notes found, 87% of
+  [eight real recordings](#observed-on-real-recordings) (97% of played notes found, 91% of
   detected notes correct).
-- Phase 3 (tablature optimizer): in progress. The fretboard model, octave-ghost
-  filter, lowest-fret baseline, playability metrics, dynamic programming
-  optimizer, plain-text tab output and an [audio-to-tab command](#making-tabs)
-  are done; comparing the optimizer with the baseline is next (see the
-  [plan](docs/phase-3-plan.md)).
+- Phase 3 (tablature optimizer): in progress, at milestone 3.8 (quality). The
+  fretboard model, cleanup filters, lowest-fret baseline, playability metrics,
+  dynamic programming optimizer, plain-text tab output, an
+  [audio-to-tab command](#making-tabs), playing styles, hints, alternative tabs
+  and [telling the string from the sound](#telling-the-string-from-the-sound)
+  are done. Chords (3.9) come next (see the [plan](docs/phase-3-plan.md)).
 
 ## Setup
 
@@ -149,27 +150,27 @@ phone (M4A, 48 kHz, 5–14 s each) in
 phrase and `no_chord6` repeats `no_chord5`. `pent5` and `neck1` were recorded
 from two of the fixed comparison phrases (`pentatonic_5` and `melody_7_10`) to
 test playing above the 5th fret. Detected notes are matched to played notes in
-order (longest common subsequence of pitches). Measured 2026-11-24 at default
-settings:
+order (longest common subsequence of pitches). Measured 2026-11-29 at default
+settings, without a sound profile:
 
 | Clip | Played | Found | Missed | Extra | Frets: optimizer / baseline | In tab: optimizer / baseline |
 |---|---|---|---|---|---|---|
 | no_chord1 | 12 | 11 | 1 | 0 | 11 / 11 | 10 / 10 |
-| no_chord2 | 12 | 12 | 0 | 4 | 11 / 11 | 11 / 11 |
+| no_chord2 | 12 | 12 | 0 | 3 | 11 / 11 | 11 / 11 |
 | no_chord3 | 12 | 11 | 1 | 3 | 5 / 12 | 7 / 11 |
 | no_chord4 | 25 | 25 | 0 | 1 | 25 / 25 | 25 / 25 |
 | no_chord5 | 16 | 16 | 0 | 1 | 11 / 9 | 11 / 9 |
 | no_chord6 | 16 | 15 | 1 | 0 | 11 / 9 | 11 / 8 |
-| pent5 | 8 | 8 | 0 | 6 | 7 / 2 | 8 / 2 |
+| pent5 | 8 | 8 | 0 | 2 | 7 / 2 | 7 / 2 |
 | neck1 | 10 | 10 | 0 | 1 | 10 / 5 | 10 / 5 |
-| **Total** | **111** | **108** | **3** | **16** | **91 / 84 (82% / 76%)** | **93 / 81 (84% / 73%)** |
+| **Total** | **111** | **108** | **3** | **11** | **91 / 84 (82% / 76%)** | **92 / 81 (83% / 73%)** |
 
 *Frets*: given the correct notes, how often the assigner picks the player's
 string and fret. *In tab*: end to end, played notes that appear in the final
 tab exactly as played (right note, string and fret).
 
-**Detection: recall 97%, precision 87%.** Nearly every played note is found;
-about one detected note in eight is extra. On the first four clips the extras
+**Detection: recall 97%, precision 91%.** Nearly every played note is found;
+about one detected note in eleven is extra. On the first four clips the extras
 were:
 
 | Cause | Extras | Removed by filters | Example |
@@ -202,6 +203,12 @@ The shared-onset filter (decision 020) keeps only the loudest of the notes that
 start within 50 ms of each other, unless they're nearly as loud. It removed 7
 more notes from these clips and no real ones (precision 82% to 87%). It applies
 to audio only, and also assumes single notes.
+
+The quiet-blip filter (decision 024) drops notes shorter than 0.3 s and below
+0.65 times the clip's median velocity, mostly handling noise before playing
+starts. It removed 5 more notes from these clips and no real ones (precision
+87% to 91%), but cost `pent5` its first note, which the noise had happened to
+pull onto the right string.
 
 **String/fret choices.** On the four open-position clips the optimizer and
 the baseline tie, because the lowest fret is already the natural choice there.
@@ -317,7 +324,7 @@ playing, so the style is the user's choice:
 | Style | GuitarSet 04-05 | ...first note given | GuitarSet 00-03 (tuned on) | Our 8 clips, in tab | Holdout clips, in tab |
 |---|---|---|---|---|---|
 | `open` | 39.8% | 46.4% | 34.8% | 94/111 | 10/17 |
-| `balanced` | 52.4% | 59.7% | 52.0% | 93/111 | 10/17 |
+| `balanced` | 52.4% | 59.7% | 52.0% | 92/111 | 10/17 |
 | `lead` | 68.3% | 70.5% | 61.6% | 47/111 | 16/17 |
 
 To run it, download `annotation.zip` (39 MB) from
@@ -375,9 +382,9 @@ strings, microphone and room; anything else needs its own calibration.
 
 ### Known limitations
 
-Apart from the octave ghosts, ringing open strings and low thumps above, these come
-from Basic Pitch's documented behaviour and haven't been measured on real
-guitar yet. Phase 6 adds measurements.
+Apart from the extras measured above, these come from Basic Pitch's documented
+behaviour and haven't been measured on real guitar yet. Phase 6 adds
+measurements.
 
 - Basic Pitch is a general instrument model, not guitar-specific. It reports
   pitches and timing, not string/fret positions (that's the Phase 3 optimizer).
@@ -386,7 +393,8 @@ guitar yet. Phase 6 adds measurements.
 - Bends, slides and vibrato may be split into several notes or quantized to a
   semitone. Pitch-bend data is currently discarded.
 - Guitar string harmonics can show up as extra notes an octave or a fifth
-  above the played note. Phase 3 cleanup will need to address this.
+  above the played note. The octave-ghost filter removes the octave ones;
+  fifths haven't been seen on our clips.
 - Notes shorter than `--min-note-ms` (default ~128 ms) are dropped, which can
   lose fast passages.
 

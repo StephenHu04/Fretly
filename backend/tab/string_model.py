@@ -265,10 +265,16 @@ class Profile:
 
 
 def read_samples(path: Path) -> np.ndarray:
-    """Mono float samples of a WAV written by the FFmpeg stage (``SAMPLE_RATE``)."""
+    """Mono float samples of a WAV written by the FFmpeg stage (``SAMPLE_RATE``).
+
+    Raises ValueError for a file that isn't such a WAV.
+    """
     import soundfile as sf
 
-    data, rate = sf.read(str(path), dtype="float32", always_2d=True)
+    try:
+        data, rate = sf.read(str(path), dtype="float32", always_2d=True)
+    except (RuntimeError, OSError) as exc:  # soundfile's errors are RuntimeErrors
+        raise ValueError(f"can't read {path.name} as audio for the profile; run without --skip-preprocess") from exc
     if rate != SAMPLE_RATE:
         raise ValueError(f"expected {SAMPLE_RATE} Hz audio, got {rate}")
     return data.mean(axis=1)
