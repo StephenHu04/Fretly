@@ -139,7 +139,7 @@ def test_bad_options_are_usage_errors(extra: list[str], capsys: pytest.CaptureFi
 @pytest.mark.parametrize(
     "script",
     ["make_tab.py", "transcribe_audio.py", "inspect_audio.py", "benchmark_pipeline.py", "evaluate.py", "compare_assigners.py",
-     "score_guitarset.py"],
+     "score_guitarset.py", "calibrate.py"],
 )
 def test_scripts_run_as_commands(script: str) -> None:
     # Run the way a user does, so import problems that pytest's path setup

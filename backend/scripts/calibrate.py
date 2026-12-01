@@ -24,22 +24,14 @@ from pathlib import Path
 
 import numpy as np
 
-from pipeline.audio_validation import SUPPORTED_EXTENSIONS
 from pipeline.errors import PipelineError
 from pipeline.run import preprocessed_path, transcribe_file
-from tab.fretboard import DEFAULT_MAX_FRET, Fretboard
+from tab.cli import add_max_fret, find_audio, fretboard_from
 from tab.string_model import Profile, calibration_notes, cents_off, fit_profile, note_features, read_samples
 
 STRING_FILES = ("string_e", "string_B", "string_G", "string_D", "string_A", "string_lowE")
 OPEN_TOLERANCE_CENTS = 15  # an open string further off than this needs tuning
 FRETTED_TOLERANCE_CENTS = 40  # fretted notes this sharp are close to being heard a semitone up
-
-
-def find_recording(folder: Path, stem: str) -> Path | None:
-    for ext in sorted(SUPPORTED_EXTENSIONS):
-        if (folder / (stem + ext)).is_file():
-            return folder / (stem + ext)
-    return None
 
 
 def tuning_warnings(name: str, cents: dict[int, float]) -> list[str]:
@@ -60,17 +52,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("folder", type=Path, help="Folder with the six string_* recordings")
     parser.add_argument("--out", type=Path, help="Profile to write (default: <folder>/profile.json)")
     parser.add_argument("--frets", type=int, default=12, help="Highest fret recorded on each string")
-    parser.add_argument("--max-fret", type=int, default=DEFAULT_MAX_FRET, help="Highest fret on the guitar")
+    add_max_fret(parser)
     parser.add_argument("--out-dir", type=Path, default=Path("outputs/calibration"), help="Where to write audio/MIDI artifacts")
     args = parser.parse_args(argv)
-    fretboard = Fretboard(max_fret=args.max_fret)
+    fretboard = fretboard_from(args, parser)
     if not 1 <= args.frets <= args.max_fret:
         parser.error("--frets must be between 1 and --max-fret")
 
     features, strings, frets, warnings = [], [], [], []
     print(f"{'string':<8}{'notes':>6}  {'open':>6}  {'fretted (median)':>17}")
     for string, stem in enumerate(STRING_FILES, start=1):
-        audio = find_recording(args.folder, stem)
+        audio = find_audio(args.folder, stem)
         if audio is None:
             print(f"error: no {stem} recording in {args.folder}", file=sys.stderr)
             return 1

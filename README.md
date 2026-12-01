@@ -591,6 +591,7 @@ backend/
   tab/guitarset.py               single-note passages from GuitarSet annotations
   tab/alternatives.py            several different tabs for the same notes
   tab/string_model.py            which string a note was played on, from its sound
+  tab/cli.py                     command-line options shared by the scripts
   scripts/inspect_audio.py       command-line inspection tool
   scripts/transcribe_audio.py    command-line audio -> MIDI pipeline
   scripts/make_tab.py            command-line audio or MIDI -> tab

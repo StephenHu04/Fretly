@@ -35,11 +35,12 @@ from pipeline.transcribe import TranscriptionSettings
 from tab.alternatives import alternatives
 from tab.assign import Assigner, Assignment, assign_lowest_fret
 from tab.cleanup import clean_notes
-from tab.fretboard import DEFAULT_MAX_FRET, Fretboard, Position
+from tab.cli import add_filter_flags, add_max_fret, add_profile, enabled_filters, fretboard_from, profile_from
+from tab.fretboard import Fretboard, Position
 from tab.metrics import PlayabilityMetrics, measure
 from tab.optimizer import STYLES, assign_optimized
 from tab.render import DEFAULT_WIDTH, render_tab, string_labels
-from tab.string_model import Profile, read_samples
+from tab.string_model import read_samples
 
 MIDI_EXTENSIONS = frozenset({".mid", ".midi"})
 ASSIGNERS: dict[str, Assigner] = {"optimized": assign_optimized, "baseline": assign_lowest_fret}
@@ -93,19 +94,15 @@ def main(argv: list[str] | None = None) -> int:
         "--method", choices=["optimized", "baseline", "both"], default="optimized",
         help="String/fret assigner (default: optimized)",
     )
-    parser.add_argument("--max-fret", type=int, default=DEFAULT_MAX_FRET, help="Highest fret on the guitar (classical: usually 19)")
+    add_max_fret(parser)
     parser.add_argument("--style", choices=list(STYLES), default="balanced", help="Playing style for the optimizer")
     parser.add_argument("--start-fret", type=int, help="Fret the hand starts at (optimizer)")
     parser.add_argument("--pin", action="append", default=[], metavar="NOTE:STRINGFRET",
                         help="Fix a note's position, e.g. 3:G5; repeatable (optimizer)")
     parser.add_argument("--alternatives", type=int, default=1, metavar="N", help="Show up to N different tabs (optimizer)")
-    parser.add_argument("--profile", type=Path, help="Audio only: sound profile from calibrate.py, to tell strings apart")
+    add_profile(parser, "Audio only: sound profile from calibrate.py, to tell strings apart")
     parser.add_argument("--list-notes", action="store_true", help="Number the notes, for --pin")
-    parser.add_argument("--no-ghost-filter", action="store_true", help="Keep octave-ghost notes")
-    parser.add_argument("--no-ring-filter", action="store_true", help="Keep ringing open-string notes")
-    parser.add_argument("--no-thump-filter", action="store_true", help="Keep quiet low notes under louder ones")
-    parser.add_argument("--no-onset-filter", action="store_true", help="Audio only: keep quieter notes that start together with another")
-    parser.add_argument("--no-blip-filter", action="store_true", help="Audio only: keep short notes much quieter than the rest")
+    add_filter_flags(parser)
     parser.add_argument("--width", type=int, default=DEFAULT_WIDTH, help="Wrap tab lines at this width")
     parser.add_argument("--out-dir", default="outputs", help="Where to write audio/MIDI artifacts")
     parser.add_argument("--skip-preprocess", action="store_true", help="Audio only: skip FFmpeg")
@@ -119,20 +116,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.method == "baseline" and hints:
         parser.error("--style, --pin, --start-fret, --alternatives and --profile need the optimizer")
 
-    if not 1 <= args.max_fret <= DEFAULT_MAX_FRET:
-        parser.error(f"--max-fret must be 1-{DEFAULT_MAX_FRET}")
-    fretboard = Fretboard(max_fret=args.max_fret)
+    fretboard = fretboard_from(args, parser)
     try:
         pins = parse_pins(args.pin, fretboard)
     except ValueError as exc:
         parser.error(str(exc))
 
-    profile = None
-    if args.profile:
-        try:
-            profile = Profile.load(args.profile)
-        except (OSError, ValueError, KeyError) as exc:
-            parser.error(f"can't read profile: {exc}")
+    profile = profile_from(args, parser)
     src = Path(args.path)
     if profile and src.suffix.lower() in MIDI_EXTENSIONS:
         parser.error("--profile needs audio; a MIDI file has no sound to listen to")
@@ -152,16 +142,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error [{exc.code}]: {exc.message}", file=sys.stderr)
         return 1
 
-    cleanup = clean_notes(
-        notes,
-        fretboard,
-        octave_ghosts=not args.no_ghost_filter,
-        ringing_open_strings=not args.no_ring_filter,
-        low_thumps=not args.no_thump_filter,
-        # A MIDI file's simultaneous notes are written, not misheard.
-        shared_onsets=source["type"] == "audio" and not args.no_onset_filter,
-        quiet_blips=source["type"] == "audio" and not args.no_blip_filter,
-    )
+    cleanup = clean_notes(notes, fretboard, **enabled_filters(args, audio=source["type"] == "audio"))
     detected, notes = len(notes), cleanup.kept
     sound = None
     if profile:

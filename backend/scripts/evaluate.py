@@ -30,14 +30,14 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from pipeline.audio_validation import SUPPORTED_EXTENSIONS
 from pipeline.errors import PipelineError
 from pipeline.midi_parser import NoteEvent, midi_to_note_name
 from pipeline.run import preprocessed_path, transcribe_file
+from tab import cli
 from tab.assign import assign_lowest_fret
 from tab.cleanup import clean_notes
 from tab.evaluation import exact_in_tab, parse_reference, position_agreement, score_detection
-from tab.fretboard import DEFAULT_MAX_FRET, Fretboard
+from tab.fretboard import Fretboard
 from tab.optimizer import STYLES, OptimizerSettings, assign_optimized
 from tab.string_model import Profile, read_samples
 
@@ -64,12 +64,8 @@ def find_references(paths: list[Path]) -> list[Path]:
 
 
 def find_audio(reference: Path) -> Path | None:
-    stem = reference.name[: -len(REFERENCE_SUFFIX)]
-    for ext in sorted(SUPPORTED_EXTENSIONS):
-        candidate = reference.with_name(stem + ext)
-        if candidate.is_file():
-            return candidate
-    return None
+    """The recording next to ``reference`` with the same base name."""
+    return cli.find_audio(reference.parent, reference.name[: -len(REFERENCE_SUFFIX)])
 
 
 def evaluate_clip(
@@ -182,35 +178,18 @@ def main(argv: list[str] | None = None) -> int:
                         help="Reference .tab.txt files or folders to search (default: ../samples)")
     parser.add_argument("--holdout", action="store_true",
                         help=f"Score only the held-out clips in ../samples/{HOLDOUT_DIR}")
-    parser.add_argument("--max-fret", type=int, default=DEFAULT_MAX_FRET, help="Highest fret on the guitar (classical: usually 19)")
+    cli.add_max_fret(parser)
     parser.add_argument("--style", choices=list(STYLES), default="balanced", help="Playing style for the optimizer")
-    parser.add_argument("--profile", type=Path, help="Sound profile from calibrate.py; the optimizer's in-tab score uses it")
-    parser.add_argument("--no-ghost-filter", action="store_true", help="Score without the octave-ghost filter")
-    parser.add_argument("--no-ring-filter", action="store_true", help="Score without the ringing open-string filter")
-    parser.add_argument("--no-thump-filter", action="store_true", help="Score without the low-thump filter")
-    parser.add_argument("--no-onset-filter", action="store_true", help="Score without the shared-onset filter")
-    parser.add_argument("--no-blip-filter", action="store_true", help="Score without the quiet-blip filter")
+    cli.add_profile(parser, "Sound profile from calibrate.py; the optimizer's in-tab score uses it")
+    cli.add_filter_flags(parser)
     parser.add_argument("--out-dir", type=Path, default=Path("outputs/evaluate"))
     parser.add_argument("-v", "--verbose", action="store_true", help="List missed and extra notes")
     parser.add_argument("--json", action="store_true", help="Print JSON output")
     args = parser.parse_args(argv)
 
-    if not 1 <= args.max_fret <= DEFAULT_MAX_FRET:
-        parser.error(f"--max-fret must be 1-{DEFAULT_MAX_FRET}")
-    fretboard = Fretboard(max_fret=args.max_fret)
-    filters = {
-        "octave_ghosts": not args.no_ghost_filter,
-        "ringing_open_strings": not args.no_ring_filter,
-        "low_thumps": not args.no_thump_filter,
-        "shared_onsets": not args.no_onset_filter,
-        "quiet_blips": not args.no_blip_filter,
-    }
-    profile = None
-    if args.profile:
-        try:
-            profile = Profile.load(args.profile)
-        except (OSError, ValueError, KeyError) as exc:
-            parser.error(f"can't read profile: {exc}")
+    fretboard = cli.fretboard_from(args, parser)
+    filters = cli.enabled_filters(args)
+    profile = cli.profile_from(args, parser)
     clips = []
     if args.holdout and args.paths:
         parser.error("--holdout can't be combined with paths")
