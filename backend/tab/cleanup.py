@@ -16,7 +16,7 @@ Left in, all of them become notes nobody played.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from statistics import median
 
@@ -46,6 +46,21 @@ class FilterResult:
     removed: list[NoteEvent]
 
 
+def _split(notes: Iterable[NoteEvent], is_extra: Callable[[NoteEvent, list[NoteEvent]], bool]) -> FilterResult:
+    """Sort ``notes`` and remove those ``is_extra(note, all_notes)`` flags.
+
+    Every note is judged against the full input, so removing one note can't
+    change the verdict on another. Removed notes are returned rather than
+    discarded so callers can show what was filtered.
+    """
+    ordered = sorted(notes)
+    kept: list[NoteEvent] = []
+    removed: list[NoteEvent] = []
+    for note in ordered:
+        (removed if is_extra(note, ordered) else kept).append(note)
+    return FilterResult(kept, removed)
+
+
 def _is_ghost_of(candidate: NoteEvent, base: NoteEvent, settings: GhostFilterSettings) -> bool:
     octave_away = candidate.pitch == base.pitch + OCTAVE or (settings.below and candidate.pitch == base.pitch - OCTAVE)
     return (
@@ -60,21 +75,11 @@ def remove_octave_ghosts(
 ) -> FilterResult:
     """Drop quiet notes exactly an octave from a louder note starting at the same time.
 
-    Every note is compared against the original input, so a ghost can't
-    protect another note by being removed first. Removed notes are returned
-    rather than discarded so callers can show what was filtered.
+    A ghost can't protect another note by being removed first.
     """
     settings = settings or GhostFilterSettings()
-    ordered = sorted(notes)
-    kept: list[NoteEvent] = []
-    removed: list[NoteEvent] = []
-    for note in ordered:
-        # Quadratic, but clips are short (tens to hundreds of notes).
-        if any(_is_ghost_of(note, base, settings) for base in ordered):
-            removed.append(note)
-        else:
-            kept.append(note)
-    return FilterResult(kept, removed)
+    # Quadratic, but clips are short (tens to hundreds of notes).
+    return _split(notes, lambda note, all_: any(_is_ghost_of(note, base, settings) for base in all_))
 
 
 @dataclass(frozen=True)
@@ -115,17 +120,9 @@ def remove_ringing_open_strings(
     the one the player used.
     """
     settings = settings or RingingFilterSettings()
-    ordered = sorted(notes)
-    kept: list[NoteEvent] = []
-    removed: list[NoteEvent] = []
-    for note in ordered:
-        if note.pitch in fretboard.tuning and any(
-            _is_ringing_after(note, other, note.pitch, fretboard, settings) for other in ordered if other is not note
-        ):
-            removed.append(note)
-        else:
-            kept.append(note)
-    return FilterResult(kept, removed)
+    return _split(notes, lambda note, all_: note.pitch in fretboard.tuning and any(
+        _is_ringing_after(note, other, note.pitch, fretboard, settings) for other in all_ if other is not note
+    ))
 
 
 @dataclass(frozen=True)
@@ -165,15 +162,7 @@ def remove_low_thumps(notes: Iterable[NoteEvent], settings: ThumpFilterSettings 
     be off there.
     """
     settings = settings or ThumpFilterSettings()
-    ordered = sorted(notes)
-    kept: list[NoteEvent] = []
-    removed: list[NoteEvent] = []
-    for note in ordered:
-        if any(_is_thump_under(note, other, settings) for other in ordered if other is not note):
-            removed.append(note)
-        else:
-            kept.append(note)
-    return FilterResult(kept, removed)
+    return _split(notes, lambda note, all_: any(_is_thump_under(note, other, settings) for other in all_ if other is not note))
 
 
 @dataclass(frozen=True)
@@ -195,20 +184,12 @@ def remove_shared_onsets(notes: Iterable[NoteEvent], settings: OnsetFilterSettin
     Assumes single notes, so it must be off when chords are expected (3.9).
     """
     settings = settings or OnsetFilterSettings()
-    ordered = sorted(notes)
-    kept: list[NoteEvent] = []
-    removed: list[NoteEvent] = []
-    for note in ordered:
-        if any(
-            abs(note.start_s - other.start_s) <= settings.max_onset_gap_s
-            and note.velocity <= settings.max_velocity_ratio * other.velocity
-            for other in ordered
-            if other is not note
-        ):
-            removed.append(note)
-        else:
-            kept.append(note)
-    return FilterResult(kept, removed)
+    return _split(notes, lambda note, all_: any(
+        abs(note.start_s - other.start_s) <= settings.max_onset_gap_s
+        and note.velocity <= settings.max_velocity_ratio * other.velocity
+        for other in all_
+        if other is not note
+    ))
 
 
 @dataclass(frozen=True)
@@ -238,14 +219,7 @@ def remove_quiet_blips(notes: Iterable[NoteEvent], settings: BlipFilterSettings 
     if len(ordered) < settings.min_notes:
         return FilterResult(ordered, [])
     limit = settings.max_velocity_ratio * median(n.velocity for n in ordered)
-    kept: list[NoteEvent] = []
-    removed: list[NoteEvent] = []
-    for note in ordered:
-        if note.velocity < limit and note.duration_s < settings.max_duration_s:
-            removed.append(note)
-        else:
-            kept.append(note)
-    return FilterResult(kept, removed)
+    return _split(ordered, lambda note, _: note.velocity < limit and note.duration_s < settings.max_duration_s)
 
 
 @dataclass(frozen=True)
