@@ -40,11 +40,13 @@ def alternatives(
     pins: Mapping[int, Position] | None = None,
     start_fret: int | None = None,
     sound: StringProbabilities | None = None,
+    chords: bool = False,
 ) -> list[Assignment]:
     """Up to ``count`` clearly different assignments, the optimizer's choice first.
 
     The others come from the playing styles and from other home frets, cheapest
-    first under ``settings`` (and ``sound``, if given). Fewer are returned when the notes don't allow more.
+    first under ``settings`` (and ``sound``, if given; with ``chords`` the
+    ranking still counts notes one by one, a rough guide). Fewer are returned when the notes don't allow more.
     """
     if count < 1:
         raise ValueError("count must be at least 1")
@@ -52,7 +54,8 @@ def alternatives(
     settings = settings or OptimizerSettings()
 
     def solve(candidate: OptimizerSettings) -> Assignment:
-        return assign_optimized(ordered, fretboard, candidate, pins=pins, start_fret=start_fret, sound=sound)
+        return assign_optimized(ordered, fretboard, candidate, pins=pins, start_fret=start_fret, sound=sound,
+                                chords=chords)
 
     def cost(assignment: Assignment) -> float:
         notes_ = [t.note for t in assignment.notes]
@@ -61,6 +64,8 @@ def alternatives(
         return total + (sound_cost(notes_, positions, sound, settings) if sound else 0.0)
 
     chosen = [solve(settings)]
+    if count == 1:
+        return chosen
     variants = [*STYLES.values(), *(replace(STYLES["lead"], home_fret=fret) for fret in HOME_FRETS)]
     for option in sorted((solve(v) for v in variants), key=cost):
         if len(chosen) == count:

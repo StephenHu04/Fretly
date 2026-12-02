@@ -13,6 +13,7 @@ Usage:
     python scripts/make_tab.py clip.m4a --json
     python scripts/make_tab.py clip.m4a --style lead      # open, balanced or lead
     python scripts/make_tab.py clip.m4a --alternatives 3  # up to 3 different tabs
+    python scripts/make_tab.py chords.mid --chords        # place notes that start together as chords
     python scripts/make_tab.py clip.m4a --list-notes      # numbers for --pin
     python scripts/make_tab.py clip.m4a --start-fret 5 --pin 3:G5
     python scripts/make_tab.py clip.m4a --profile ../samples/calibration/profile.json  # string from sound
@@ -99,6 +100,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--start-fret", type=int, help="Fret the hand starts at (optimizer)")
     parser.add_argument("--pin", action="append", default=[], metavar="NOTE:STRINGFRET",
                         help="Fix a note's position, e.g. 3:G5; repeatable (optimizer)")
+    parser.add_argument("--chords", action="store_true",
+                        help="Place notes that start together as one chord shape; turns off the single-note filters")
     parser.add_argument("--alternatives", type=int, default=1, metavar="N", help="Show up to N different tabs (optimizer)")
     add_profile(parser, "Audio only: sound profile from calibrate.py, to tell strings apart")
     parser.add_argument("--list-notes", action="store_true", help="Number the notes, for --pin")
@@ -112,9 +115,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.alternatives < 1:
         parser.error("--alternatives must be at least 1")
-    hints = args.pin or args.start_fret is not None or args.style != "balanced" or args.alternatives > 1 or args.profile
+    hints = (args.pin or args.start_fret is not None or args.style != "balanced" or args.alternatives > 1
+             or args.profile or args.chords)
     if args.method == "baseline" and hints:
-        parser.error("--style, --pin, --start-fret, --alternatives and --profile need the optimizer")
+        parser.error("--style, --pin, --start-fret, --alternatives, --profile and --chords need the optimizer")
+    if args.chords and (args.profile or args.alternatives > 1):
+        parser.error("--chords doesn't work with --profile or --alternatives yet")
 
     fretboard = fretboard_from(args, parser)
     try:
@@ -142,7 +148,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error [{exc.code}]: {exc.message}", file=sys.stderr)
         return 1
 
-    cleanup = clean_notes(notes, fretboard, **enabled_filters(args, audio=source["type"] == "audio"))
+    cleanup = clean_notes(notes, fretboard, **enabled_filters(args, audio=source["type"] == "audio", chords=args.chords))
     detected, notes = len(notes), cleanup.kept
     sound = None
     if profile:
@@ -154,7 +160,8 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         source["profile"] = str(args.profile)
     methods = list(ASSIGNERS) if args.method == "both" else [args.method]
-    options = partial(alternatives, settings=STYLES[args.style], pins=pins, start_fret=args.start_fret, sound=sound)
+    options = partial(alternatives, settings=STYLES[args.style], pins=pins, start_fret=args.start_fret, sound=sound,
+                      chords=args.chords)
     assignments: dict[str, Assignment] = {}
     try:
         for m in methods:

@@ -21,6 +21,9 @@ FILTERS = {
     "quiet_blips": ("--no-blip-filter", "quiet-blip (audio only)"),
 }
 AUDIO_ONLY_FILTERS = frozenset({"shared_onsets", "quiet_blips"})
+# Filters that assume one note at a time. Chords have real octaves, real quiet
+# low notes under louder ones, and notes that start together.
+SINGLE_NOTE_FILTERS = frozenset({"octave_ghosts", "low_thumps", "shared_onsets", "quiet_blips"})
 
 
 def add_max_fret(parser: argparse.ArgumentParser) -> None:
@@ -39,13 +42,16 @@ def add_filter_flags(parser: argparse.ArgumentParser) -> None:
         parser.add_argument(flag, action="store_true", help=f"Turn off the {name} filter")
 
 
-def enabled_filters(args: argparse.Namespace, audio: bool = True) -> dict[str, bool]:
+def enabled_filters(args: argparse.Namespace, audio: bool = True, chords: bool = False) -> dict[str, bool]:
     """Keyword arguments for ``tab.cleanup.clean_notes``.
 
-    Filters that assume misheard audio are off for MIDI, whose notes are written.
+    Filters that assume misheard audio are off for MIDI, whose notes are
+    written; filters that assume single notes are off when chords are expected.
     """
     return {
-        name: not getattr(args, flag[2:].replace("-", "_")) and (audio or name not in AUDIO_ONLY_FILTERS)
+        name: not getattr(args, flag[2:].replace("-", "_"))
+        and (audio or name not in AUDIO_ONLY_FILTERS)
+        and not (chords and name in SINGLE_NOTE_FILTERS)
         for name, (flag, _) in FILTERS.items()
     }
 

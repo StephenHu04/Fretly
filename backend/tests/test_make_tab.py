@@ -169,3 +169,26 @@ def test_unreadable_profile_is_reported(tmp_path: Path, capsys: pytest.CaptureFi
     with pytest.raises(SystemExit):
         main([str(midi), "--profile", str(tmp_path / "missing.json")])
     assert "can't read profile" in capsys.readouterr().err
+
+
+def test_chords_option_places_a_chord_on_distinct_strings(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    e_major = [(0.0, 1.0, p, 90 - 10 * (p == 52)) for p in (40, 47, 52, 56, 59, 64)]
+    midi = write_midi(tmp_path / "e.mid", e_major)
+    assert main([str(midi), "--chords"]) == 0
+    assert "e|-0-|\nB|-0-|\nG|-1-|\nD|-2-|\nA|-2-|\nE|-0-|" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        main([str(midi), "--chords", "--alternatives", "2"])
+    assert "doesn't work with" in capsys.readouterr().err
+
+
+def test_chords_turn_off_the_single_note_filters() -> None:
+    import argparse
+
+    from tab.cli import FILTERS, enabled_filters
+
+    args = argparse.Namespace(**{flag[2:].replace("-", "_"): False for flag, _ in FILTERS.values()})
+    assert enabled_filters(args, chords=True) == {
+        "octave_ghosts": False, "ringing_open_strings": True, "low_thumps": False,
+        "shared_onsets": False, "quiet_blips": False,
+    }
+    assert all(enabled_filters(args).values())
