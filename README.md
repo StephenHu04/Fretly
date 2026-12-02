@@ -413,6 +413,7 @@ python scripts/make_tab.py clip.m4a --max-fret 19                         # neck
 python scripts/make_tab.py clip.m4a --alternatives 3                      # several tabs to choose from
 python scripts/make_tab.py clip.m4a --start-fret 5 --pin 3:G5         # hints; the rest is solved around them
 python scripts/make_tab.py clip.m4a --profile profile.json            # tell strings apart by sound (calibrate.py)
+python scripts/make_tab.py chords.mid --chords                        # notes starting together as one chord shape
 ```
 
 `--pin 3:G5` puts note 3 on the G string at fret 5 (`e` is the high E string,
@@ -450,7 +451,10 @@ position shifts                  0
 ```
 
 Rhythm isn't shown yet: columns are evenly spaced. Simultaneous notes share a
-column, but chord fingering isn't optimized yet (Phase 3, milestone 3.9).
+column. `--chords` places notes that start within 30 ms of each other as one
+shape on distinct strings, within a 4-fret hand span (milestone 3.9, started);
+it turns off the filters that assume single notes and hasn't been scored on
+real chord recordings yet.
 
 If `make_tab.py` fails with `No module named 'tab'`, the environment was
 installed before the `tab` package existed; rerun `pip install -e . --no-deps`.
@@ -592,6 +596,7 @@ backend/
   tab/alternatives.py            several different tabs for the same notes
   tab/string_model.py            which string a note was played on, from its sound
   tab/cli.py                     command-line options shared by the scripts
+  tab/chords.py                  chord grouping and playable chord shapes
   scripts/inspect_audio.py       command-line inspection tool
   scripts/transcribe_audio.py    command-line audio -> MIDI pipeline
   scripts/make_tab.py            command-line audio or MIDI -> tab

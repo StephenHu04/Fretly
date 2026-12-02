@@ -690,3 +690,31 @@ Without the profile: main 93 to 92, fresh 16 (unchanged). The loss is
 on the D string by chance; with nothing before it, it now goes to the open G
 string.
 
+---
+
+## 025 — Chords as shapes in the same optimizer
+
+**Date:** 2026-12-01 · **Status:** Accepted (first part of milestone 3.9)
+
+**Decision.** With `chords=True` (`make_tab.py --chords`), notes starting
+within 30 ms of a group's first note (the tab's column rule) are one chord.
+Its candidates are shapes: every note on its own string, fretted notes fewer
+than 4 frets apart, open strings free. The Viterbi state stays (anchor, hand),
+where the anchor is the lowest fretted note (the bass one on a tie, the bass
+note if all are open). All fretted notes join the hand window at once, with
+the same shift rule as single notes; each pays the height cost; finger and
+string movement are measured from the anchor; an open string in the shape
+pays the open-string cost once. A chord no shape fits keeps its largest
+playable part (loudest on a tie) and reports the rest as unplayable.
+
+**Why.** It reuses the single-note costs and keeps the search exact; a single
+note is a one-note shape and goes through the unchanged single-note step, so
+every single-note result is identical (all 13 reference clips, GuitarSet 52.0%).
+Placed one by one, a chord's notes could share a string.
+
+**Not yet.** No chord recordings with reference tabs, so nothing is measured.
+The four single-note filters (octave ghosts, low thumps, shared onsets, quiet
+blips) are simply off with `--chords`; the sound profile and alternative tabs
+aren't supported with it; the playability metrics still count a chord's notes
+one by one. The weights are the single-note ones, untuned for chords.
+

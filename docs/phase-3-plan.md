@@ -250,14 +250,20 @@ since it takes audio too and detects the input type from the extension.
   first.
 
 ### 3.9 Simple chords (if 3.1–3.8 are stable)
-- Group notes whose onsets fall within 30 ms.
-- Chord states are combinations of candidates on distinct strings with a fret
+Started 2026-12-01 while 3.8's last fresh clips are recorded (decision 025).
+- ✅ Group notes whose onsets fall within 30 ms (`tab/chords.py`).
+- ✅ Chord states are combinations of candidates on distinct strings with a fret
   span of at most 4 (open strings excluded from the span). Six strings keep this
   small enough to enumerate.
-- The same Viterbi runs over chord states, with movement measured from the
-  shape's lowest fretted note.
-- Tests: open E major, a barre shape, an unplayable cluster reported, a chord
-  followed by a single note.
+- ✅ The same Viterbi runs over chord states, with movement measured from the
+  shape's lowest fretted note. Off unless asked for (`--chords`); single notes
+  give identical results.
+- ✅ Tests: open E major, a barre shape, an unplayable cluster reported, a chord
+  followed by a single note (`tests/test_chords.py`).
+- Still to do: reference tabs for chord recordings (the seven early clips and
+  new ones), and scoring on them; chord settings for the single-note filters
+  (now simply off with `--chords`), the sound profile and alternative tabs;
+  playability metrics that treat a chord as one event.
 
 ## Open questions
 - ~~**Hand position as state.**~~ Resolved in 3.5: the state includes the hand
