@@ -20,6 +20,7 @@ from math import log
 
 from pipeline.midi_parser import NoteEvent
 from tab.assign import Assignment, TabNote
+from tab.chords import Shape, anchor, chord_shapes, group_onsets, playable_part
 from tab.fretboard import Fretboard, Position
 from tab.metrics import HAND_SPAN_FRETS
 
@@ -122,6 +123,43 @@ def _step(
     return cost + settings.finger_weight * abs(fret - hand.last), _Hand(low, high, fret)
 
 
+def _shape_step(
+    prev: Position | None, hand: _Hand | None, shape: Shape, settings: OptimizerSettings, rest_s: float = 0.0
+) -> tuple[float, _Hand | None]:
+    """Cost of playing ``shape`` next, and where the hand ends up.
+
+    A single note is exactly ``_step``. For a chord, every fretted note joins
+    the hand window at once; string changes and finger movement are measured
+    from the shape's anchor (its lowest fretted note), and each fretted note
+    pays the height cost, as single notes do.
+    """
+    if len(shape) == 1:
+        return _step(prev, hand, shape[0], settings, rest_s)
+    base = anchor(shape)
+    frets = [p.fret for p in shape if not p.is_open]
+    cost = settings.height_weight * sum(abs(f - settings.home_fret) for f in frets)
+    if prev is not None:
+        cost += settings.string_weight * abs(base.string - prev.string)
+    if frets:
+        low, high = min(frets), max(frets)
+        if hand is None:
+            hand = _Hand(low, high, base.fret)
+        elif max(hand.high, high) - min(hand.low, low) >= HAND_SPAN_FRETS:
+            # The same rule as _step: move just far enough for the shape to fit.
+            if high > hand.high:
+                distance = high - (hand.low + HAND_SPAN_FRETS - 1)
+            else:
+                distance = (hand.high - HAND_SPAN_FRETS + 1) - low
+            cost += settings.shift_scale(rest_s) * (settings.shift_weight + settings.move_weight * distance)
+            hand = _Hand(low, high, base.fret)
+        else:
+            cost += settings.finger_weight * abs(base.fret - hand.last)
+            hand = _Hand(min(hand.low, low), max(hand.high, high), base.fret)
+    if len(frets) < len(shape) and hand is not None:
+        cost += settings.open_string_weight * max(0, hand.high - HAND_SPAN_FRETS)
+    return cost, hand
+
+
 def _start_hand(start_fret: int | None) -> _Hand | None:
     if start_fret is None:
         return None
@@ -166,6 +204,7 @@ def assign_optimized(
     pins: Mapping[int, Position] | None = None,
     start_fret: int | None = None,
     sound: StringProbabilities | None = None,
+    chords: bool = False,
 ) -> Assignment:
     """Assign every playable note so the whole sequence has minimum cost.
 
@@ -176,13 +215,16 @@ def assign_optimized(
     get no sound cost. A pin that doesn't sound its note, or an index out
     of range, raises ValueError.
 
+    With ``chords``, notes starting together (``tab.chords.group_onsets``) are
+    placed as one shape on distinct strings. Notes no shape can fit are
+    reported as unplayable, keeping the largest part of the chord that fits.
+    Without it every note is placed on its own, as before chords existed.
+
     Unplayable notes are reported and skipped; their neighbours connect
     directly. Ties go to the earliest candidate found, which is the lowest
     fret, so results are deterministic.
     """
     settings = settings or OptimizerSettings()
-    playable: list[tuple[NoteEvent, list[Position]]] = []
-    unplayable: list[NoteEvent] = []
     ordered = sorted(notes)
     pins = pins or {}
     for index, pos in pins.items():
@@ -190,48 +232,72 @@ def assign_optimized(
             raise ValueError(f"there is no note {index + 1}; there are {len(ordered)}")
         if pos not in fretboard.candidates(ordered[index].pitch):
             raise ValueError(f"string {pos.string} fret {pos.fret} doesn't play note {index + 1} ({ordered[index].name})")
-    start_hand = _start_hand(start_fret)
-    for i, note in enumerate(ordered):
-        candidates = [pins[i]] if i in pins else fretboard.candidates(note.pitch)
-        if candidates:
-            playable.append((note, candidates))
+    pinned = {id(ordered[i]): pos for i, pos in pins.items()}
+
+    groups = group_onsets(ordered) if chords else [[n] for n in ordered]
+    events: list[tuple[list[NoteEvent], list[Shape]]] = []
+    unplayable: list[NoteEvent] = []
+    for group in groups:
+        part, left = playable_part(group, fretboard) if len(group) > 1 else (group, [])
+        shapes = chord_shapes([n.pitch for n in part], fretboard) if part else []
+        shapes = [s for s in shapes if all(s[k] == pinned.get(id(n), s[k]) for k, n in enumerate(part))]
+        if part and not shapes and any(id(n) in pinned for n in part):
+            raise ValueError("the pinned positions can't be played together with the rest of the chord")
+        if shapes:
+            events.append((part, shapes))
+            unplayable += left
         else:
-            unplayable.append(note)
-    if not playable:
+            unplayable += group
+    unplayable.sort()
+    if not events:
         return Assignment([], unplayable)
 
-    # Each column maps state -> (best total cost so far, previous state).
-    columns: list[dict[_State, tuple[float, _State | None]]] = []
-    column: dict[_State, tuple[float, _State | None]] = {}
-    first = playable[0][0]
-    for pos in playable[0][1]:
-        cost, hand = _step(None, start_hand, pos, settings)
-        column[(pos, hand)] = (cost + _sound_step(first, pos, settings, sound), None)
+    # Each column maps state -> (best total cost so far, previous state, shape).
+    # The state is the anchor of the last shape and the hand: all the future
+    # cost depends on.
+    Column = dict[_State, tuple[float, _State | None, Shape]]
+
+    def heard(part: list[NoteEvent], shape: Shape) -> float:
+        return sum(_sound_step(n, pos, settings, sound) for n, pos in zip(part, shape, strict=True))
+
+    start_hand = _start_hand(start_fret)
+    columns: list[Column] = []
+    column: Column = {}
+    first, shapes = events[0]
+    for shape in shapes:
+        cost, hand = _shape_step(None, start_hand, shape, settings)
+        key = (anchor(shape), hand)
+        if key not in column or cost + heard(first, shape) < column[key][0]:
+            column[key] = (cost + heard(first, shape), None, shape)
     columns.append(column)
 
-    rests = rests_before([note for note, _ in playable])
-    for (note, candidates), rest_s in zip(playable[1:], rests[1:], strict=True):
-        nxt: dict[_State, tuple[float, _State | None]] = {}
-        heard = {pos: _sound_step(note, pos, settings, sound) for pos in candidates}
-        for state, (total, _) in column.items():
+    rests = rests_before([part[0] for part, _ in events])
+    for (part, shapes), rest_s in zip(events[1:], rests[1:], strict=True):
+        nxt: Column = {}
+        sound_costs = [heard(part, shape) for shape in shapes]
+        for state, (total, _, _) in column.items():
             prev, hand = state
-            for pos in candidates:
-                cost, new_hand = _step(prev, hand, pos, settings, rest_s)
-                cost += heard[pos]
-                key = (pos, new_hand)
-                if key not in nxt or total + cost < nxt[key][0]:
-                    nxt[key] = (total + cost, state)
+            for shape, extra in zip(shapes, sound_costs, strict=True):
+                cost, new_hand = _shape_step(prev, hand, shape, settings, rest_s)
+                key = (anchor(shape), new_hand)
+                if key not in nxt or total + cost + extra < nxt[key][0]:
+                    nxt[key] = (total + cost + extra, state, shape)
         column = nxt
         columns.append(column)
 
     # Walk the back-pointers from the cheapest final state.
     state: _State | None = min(column, key=lambda s: column[s][0])
-    path: list[Position] = []
+    chosen: list[Shape] = []
     for col in reversed(columns):
         assert state is not None
-        path.append(state[0])
-        state = col[state][1]
-    path.reverse()
+        _, back, shape = col[state]
+        chosen.append(shape)
+        state = back
+    chosen.reverse()
 
-    placed = [TabNote(note, pos) for (note, _), pos in zip(playable, path, strict=True)]
-    return Assignment(placed, unplayable)
+    placed = [
+        TabNote(note, pos)
+        for (part, _), shape in zip(events, chosen, strict=True)
+        for note, pos in zip(part, shape, strict=True)
+    ]
+    return Assignment(sorted(placed, key=lambda t: t.note), unplayable)
