@@ -7,9 +7,10 @@ from pathlib import Path
 import pytest
 
 from pipeline.midi_parser import NoteEvent
-from scripts.score_guitarset import main
+from scripts.score_guitarset import clashes, main
+from tab.assign import Assignment, TabNote
 from tab.fretboard import Fretboard, Position
-from tab.guitarset import PlayedNote, load_passages, read_notes, single_note_passages
+from tab.guitarset import PlayedNote, load_comp, load_passages, read_notes, single_note_passages
 
 BOARD = Fretboard()
 
@@ -74,3 +75,26 @@ def test_only_solos_of_the_requested_players_are_loaded(tmp_path: Path) -> None:
 def test_missing_download_is_reported(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["--annotations", str(tmp_path / "nope.zip")]) == 1
     assert "not found" in capsys.readouterr().err
+
+
+def test_comp_files_are_loaded_whole_and_scored(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # A two-note chord (A string fret 2, G string fret 2) struck four times.
+    strum = {1: [(i * 0.5, 0.4, 47.0) for i in range(4)], 3: [(i * 0.5 + 0.01, 0.4, 57.0) for i in range(4)]}
+    data = json.dumps(jams(strum))
+    path = tmp_path / "annotation.zip"
+    with zipfile.ZipFile(path, "w") as z:
+        for name in ("00_A_comp", "00_A_solo", "04_B_comp"):
+            z.writestr(f"{name}.jams", data)
+    assert [(p.player, len(p.played)) for p in load_comp(path, BOARD)] == [("00", 8)]
+    assert [p.player for p in load_comp(path, BOARD, holdout=True)] == ["04"]
+    assert main(["--annotations", str(path), "--comp"]) == 0
+    out = capsys.readouterr().out
+    assert "clashes" in out and "total" in out
+
+
+def test_clashes_count_notes_on_one_string_at_once() -> None:
+    a, b, c = NoteEvent(0.0, 1, 50, 80), NoteEvent(0.01, 1, 52, 80), NoteEvent(0.5, 1, 52, 80)
+    same = Assignment([TabNote(a, Position(4, 0)), TabNote(b, Position(4, 2)), TabNote(c, Position(4, 2))], [])
+    apart = Assignment([TabNote(a, Position(4, 0)), TabNote(b, Position(5, 7))], [])
+    assert clashes(same) == 1
+    assert clashes(apart) == 0

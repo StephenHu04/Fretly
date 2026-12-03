@@ -4,8 +4,9 @@ GuitarSet (Xi et al., ISMIR 2018, CC BY 4.0) labels every note with the string
 it was played on, so it can score fret choice on real players. Only the
 annotations are needed; no audio is read.
 
-Fretly handles single notes so far, so only ``solo`` files are used (``comp``
-files are chords) and passages are cut at double stops and chords.
+``load_passages`` reads single-note passages from the ``solo`` files, cut at
+double stops and chords. ``load_comp`` reads the ``comp`` (accompaniment)
+files whole, for scoring chords (milestone 3.9).
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ MAX_OVERLAP_S = 0.1  # longer overlaps are treated as two notes held together
 MIN_PASSAGE_NOTES = 8
 
 _SOLO_FILE = re.compile(r"(?:^|/)(\d\d)_([^/]+)_solo\.jams$")
+_COMP_FILE = re.compile(r"(?:^|/)(\d\d)_([^/]+)_comp\.jams$")
 _VELOCITY = 90  # GuitarSet has no velocities; the assigners don't use them
 
 
@@ -104,3 +106,14 @@ def load_passages(annotations: Path, fretboard: Fretboard, holdout: bool = False
             notes = read_notes(json.loads(archive.read(name)), fretboard)
             for run in single_note_passages(notes):
                 yield Passage(match.group(1), match.group(2), tuple(run))
+
+
+def load_comp(annotations: Path, fretboard: Fretboard, holdout: bool = False) -> Iterator[Passage]:
+    """Every accompaniment (``comp``) file whole, for the development or the held-out players."""
+    with zipfile.ZipFile(annotations) as archive:
+        for name in sorted(archive.namelist()):
+            match = _COMP_FILE.search(name)
+            if not match or (match.group(1) in HOLDOUT_PLAYERS) != holdout:
+                continue
+            yield Passage(match.group(1), match.group(2), tuple(read_notes(json.loads(archive.read(name)), fretboard)))
+
