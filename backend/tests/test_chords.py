@@ -29,9 +29,12 @@ F_BARRE = [41, 48, 53, 57, 60, 65]  # F2 C3 F3 A3 C4 F4
 def test_notes_starting_together_are_grouped() -> None:
     notes = chord(0.0, [40, 47, 52]) + [NoteEvent(0.5, 1.0, 55, 80)] + chord(1.0, [45, 52])
     assert [len(g) for g in group_onsets(notes)] == [3, 1, 2]
-    # Measured from the group's first note, so a slow strum doesn't chain on.
+    # Chained note to note, so a slow strum stays one chord...
     slow = chord(0.0, [40, 47, 52, 56], spread_s=0.02)
-    assert [len(g) for g in group_onsets(slow)] == [2, 2]
+    assert [len(g) for g in group_onsets(slow)] == [4]
+    # ...but notes 40 ms apart are a run, and a chord holds at most six notes.
+    assert [len(g) for g in group_onsets(chord(0.0, [40, 47, 52], spread_s=0.04))] == [1, 1, 1]
+    assert [len(g) for g in group_onsets(chord(0.0, list(range(40, 48)), spread_s=0.01))] == [6, 2]
 
 
 def test_open_e_major() -> None:

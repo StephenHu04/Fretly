@@ -18,16 +18,21 @@ from tab.render import SAME_COLUMN_S
 
 Shape = tuple[Position, ...]  # one position per note, in the chord's note order
 
-# Notes starting this close to the first note of a chord belong to it; the
-# same rule puts them in one column of the tab.
+# A note starting this soon after the previous one joins its chord; the same
+# rule puts them in one column of the tab. Chosen on GuitarSet players 00-03
+# (decision 026): a strum's notes are usually under 30 ms apart, though the
+# whole strum often takes longer.
 CHORD_WINDOW_S = SAME_COLUMN_S
+MAX_CHORD_NOTES = 6  # one per string; a longer chain is a fast run, not a chord
 
 
-def group_onsets(notes: Iterable[NoteEvent], window_s: float = CHORD_WINDOW_S) -> list[list[NoteEvent]]:
-    """Notes in time order, grouped when they start within ``window_s`` of a group's first note."""
+def group_onsets(
+    notes: Iterable[NoteEvent], window_s: float = CHORD_WINDOW_S, max_notes: int = MAX_CHORD_NOTES
+) -> list[list[NoteEvent]]:
+    """Notes in time order, chained into chords while each starts within ``window_s`` of the last."""
     groups: list[list[NoteEvent]] = []
     for note in sorted(notes):
-        if groups and note.start_s - groups[-1][0].start_s <= window_s:
+        if groups and len(groups[-1]) < max_notes and note.start_s - groups[-1][-1].start_s <= window_s:
             groups[-1].append(note)
         else:
             groups.append([note])

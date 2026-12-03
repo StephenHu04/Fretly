@@ -16,14 +16,15 @@ from pipeline.midi_parser import NOTE_NAMES
 from tab.assign import Assignment
 from tab.fretboard import Fretboard
 
-# Notes starting this close together share a column (double stops, chords).
+# A note starting this soon after the previous one shares its column (double
+# stops, chords), as tab.chords groups them.
 SAME_COLUMN_S = 0.03
 DEFAULT_WIDTH = 80
 
 
 @dataclass
 class _Column:
-    start_s: float
+    start_s: float  # of the latest note in the column
     frets: dict[int, int] = field(default_factory=dict)  # string -> fret
 
     @property
@@ -53,6 +54,7 @@ def _columns(assignment: Assignment) -> list[_Column]:
             and string not in current.frets
         ):
             current.frets[string] = fret
+            current.start_s = tab_note.note.start_s
         else:
             # A new onset, or a second note on a string already used in this
             # column: start a new column rather than overwrite it.
