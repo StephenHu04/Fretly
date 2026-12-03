@@ -718,3 +718,38 @@ blips) are simply off with `--chords`; the sound profile and alternative tabs
 aren't supported with it; the playability metrics still count a chord's notes
 one by one. The weights are the single-note ones, untuned for chords.
 
+---
+
+## 026 — Chain chord notes 30 ms apart; score chords on GuitarSet
+
+**Date:** 2026-12-02 · **Status:** Accepted
+
+**Context.** 025 grouped notes starting within 30 ms of a chord's first note.
+On GuitarSet's accompaniment files (players 00-03) a strum's notes are usually
+under 30 ms apart, but the whole strum often takes longer: from first to last
+note, median 21 ms, 75th percentile 32 ms, 90th 45 ms.
+
+**Decision.** A note joins the chord when it starts within 30 ms of the
+previous note, up to six notes (one per string). The tab's columns use the
+same rule. Chosen on players 00-03 by note agreement and same-string clashes,
+playing each comp file whole:
+
+| Grouping | Agreement | Clashes |
+|---|---|---|
+| from the first note, 30 ms | 80.5% | 33 |
+| from the first note, 50 ms | 80.5% | 14 |
+| from the first note, 80 ms | 80.0% | 1 |
+| **chained, 30 ms** | **80.8%** | **0** |
+| chained, 50 ms | 80.4% | 0 |
+| note by note (no chords) | 80.7% | 1,094 |
+
+(The six-note cap was added after this table; with it, chained 30 ms is still
+80.8% and 0.) `score_guitarset.py --comp` reports this.
+
+**Consequences.** Single-note results are unchanged (all 13 reference clips
+byte-identical; GuitarSet solos 52.0%). Chord mode is better on chords of 3+
+notes (81.6% vs 80.5%) and matches the players' average fret (5.1 vs 5.0) and
+open-string use (7% vs 7%), but worse on single notes and pairs between chords
+(80.3% vs 82.9%, 78.1% vs 79.7%). By player: 00 +5.7 points, 01 -3.7, 02 -0.9,
+03 -3.6. Players 04-05 not scored on chords yet.
+

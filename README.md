@@ -327,6 +327,21 @@ playing, so the style is the user's choice:
 | `balanced` | 52.4% | 59.7% | 52.0% | 92/111 | 10/17 |
 | `lead` | 68.3% | 70.5% | 61.6% | 47/111 | 16/17 |
 
+**Chords.** `python scripts/score_guitarset.py --comp` scores the
+accompaniment files (players 00-03, 120 files, 31,410 notes), which are mostly
+chords. Measured 2026-12-02 (decisions 025, 026):
+
+| | Player's string and fret | Two notes on one string at once |
+|---|---|---|
+| Chord shapes (`--chords`) | 80.8% | 0 |
+| Optimizer, note by note | 80.7% | 1,094 |
+| Baseline | 52.7% | 3,082 |
+
+Chord shapes never put two notes on one string, and do better on chords of
+three or more notes (81.6% vs 80.5%), but worse on the single notes and pairs
+between chords (80.3% vs 82.9%, 78.1% vs 79.7%); by player, from +5.7 points
+(00) to -3.7 (01). Players 04-05 haven't been scored on chords yet.
+
 To run it, download `annotation.zip` (39 MB) from
 [Zenodo](https://zenodo.org/records/3371780) into `data/guitarset/`
 (git-ignored), then from `backend/`:
@@ -451,8 +466,8 @@ position shifts                  0
 ```
 
 Rhythm isn't shown yet: columns are evenly spaced. Simultaneous notes share a
-column. `--chords` places notes that start within 30 ms of each other as one
-shape on distinct strings, within a 4-fret hand span (milestone 3.9, started);
+column. `--chords` places notes that each start within 30 ms of the previous one as
+one shape on distinct strings, within a 4-fret hand span (milestone 3.9, started);
 it turns off the filters that assume single notes and hasn't been scored on
 real chord recordings yet.
 

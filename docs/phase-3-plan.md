@@ -260,6 +260,12 @@ Started 2026-12-01 while 3.8's last fresh clips are recorded (decision 025).
   give identical results.
 - ✅ Tests: open E major, a barre shape, an unplayable cluster reported, a chord
   followed by a single note (`tests/test_chords.py`).
+- ✅ Scored on GuitarSet's accompaniment files, players 00-03
+  (`score_guitarset.py --comp`, decision 026): 80.8% vs 80.7% note by note,
+  and no two notes on one string at once (1,094 note by note).
+- Next: the single notes and pairs between chords do worse than note by note
+  (80.3% vs 82.9%); look at how the hand carries over after a chord, tuning on
+  players 00-03 only. Score 04-05 once, when that's settled.
 - Still to do: reference tabs for chord recordings (the seven early clips and
   new ones), and scoring on them; chord settings for the single-note filters
   (now simply off with `--chords`), the sound profile and alternative tabs;
