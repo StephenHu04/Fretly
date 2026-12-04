@@ -392,7 +392,9 @@ first and committed before scoring; the settings were fixed beforehand. They
 are the result to trust. The others were used while developing the filters,
 weights and this model's features. With the quiet-blip filter added
 afterwards (decision 024), the fresh clips score 33/36 with the profile; that
-filter was chosen on them, so they no longer count as fresh. A profile belongs to one guitar, set of
+filter was chosen on them, so they no longer count as fresh. A second blind
+test on six clips recorded on another day, without recalibrating, scored
+33/72 without the profile and **56/72 (78%)** with it (decision 027). A profile belongs to one guitar, set of
 strings, microphone and room; anything else needs its own calibration.
 
 ### Known limitations

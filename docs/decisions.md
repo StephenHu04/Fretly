@@ -753,3 +753,35 @@ open-string use (7% vs 7%), but worse on single notes and pairs between chords
 (80.3% vs 82.9%, 78.1% vs 79.7%). By player: 00 +5.7 points, 01 -3.7, 02 -0.9,
 03 -3.6. Players 04-05 not scored on chords yet.
 
+---
+
+## 027 — Second blind test: six clips on another day
+
+**Date:** 2026-12-03 · **Status:** Result
+
+**Method.** Six single-note clips (`clip_a`-`clip_f`, 72 notes), recorded on a
+different day from the calibration, which was not redone. Fretly's tabs were
+committed first (`PREDICTIONS_2.md`, code at fca9d8f); the player's tabs were
+then saved unchanged and each setup scored once: balanced style,
+`--max-fret 19`, with and without the 2026-11-26 profile. The tabs follow ones
+suggested by the assistant (two changed by the player), so their content was
+known to it, but nothing was tuned between the predictions and the scoring.
+
+| | Without profile | With profile |
+|---|---|---|
+| In tab (exactly right) | 33/72 (46%) | **56/72 (78%)** |
+| Baseline (lowest fret) | 33/72 | 33/72 |
+
+Per clip with the profile: a 7, b 11, c 12, d 6, e 9, f 11 of 12 (without:
+5, 6, 8, 7, 5, 2). Detection: all 72 played notes found, 28 extras (precision
+72%). Given the correct notes, the optimizer without sound matched the player
+on 45 of 72 (62%).
+
+**Reading.** The calibration held on a later day: 46% to 78%, near the 81% on
+the first fresh clips. Without it, the optimizer did no better than the
+baseline on these clips: they favour positions the notes alone don't point to
+(`clip_f`, open e mixed with fretted B, 2 to 11). Remaining losses: extra
+low notes (28, mostly G2/E2/A2 and some C3/D3), and `clip_d` (6 of 12), whose
+G and B string notes at frets 2-5 are where the sound model is weakest.
+These clips are now used; further tuning needs new ones.
+

@@ -241,6 +241,8 @@ since it takes audio too and detects the input type from the extension.
   - 2026-11-28: quiet-blip filter (decision 024): fresh-clip extras 29 to 20,
     no played notes removed. Splits of one note into two were looked at and
     left alone: fast real repeats look the same (no_chord5/6).
+  - 2026-12-03: second blind test, six clips on another day (decision 027):
+    in tab 33/72 without the profile, 56/72 (78%) with it.
   - Next, in order: the first note has no context, so it falls back to open
     position (`pent5`); a misheard note shouldn't drag the hand (`no_chord3`);
     hand span wider above fret 7. New fresh clips for any further tuning.
