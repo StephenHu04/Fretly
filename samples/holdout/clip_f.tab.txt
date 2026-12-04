@@ -1,0 +1,27 @@
+# Reference tab for clip_f.m4a (what was actually played)
+# Held-out clip, recorded as New Recording 40, a different day from the calibration.
+# Fretly's predictions were committed first (samples/holdout/PREDICTIONS_2.md).
+# Phone (M4A/AAC), 19-fret classical guitar, standard tuning. Single notes only.
+# Based on suggested tab next6 (open e mixed with fretted B).
+# Diagram exactly as the player gave it; notes read left to right by column.
+
+e|--0-----------0--3--5----------------|
+B|-----3-----1-----------6--5----------|
+G|--------2--------------------5--4--2-|
+D|-------------------------------------|
+A|-------------------------------------|
+E|-------------------------------------|
+
+# The same 12 notes in order: string, fret, pitch (MIDI)
+# 1  e 0  E4  64
+# 2  B 3  D4  62
+# 3  G 2  A3  57
+# 4  B 1  C4  60
+# 5  e 0  E4  64
+# 6  e 3  G4  67
+# 7  e 5  A4  69
+# 8  B 6  F4  65
+# 9  B 5  E4  64
+# 10 G 5  C4  60
+# 11 G 4  B3  59
+# 12 G 2  A3  57
