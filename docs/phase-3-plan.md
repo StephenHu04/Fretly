@@ -6,7 +6,7 @@ own package, tests and metrics. The checklist and acceptance criteria are in
 [PROJECT_SPEC.md](../PROJECT_SPEC.md#phase-3--custom-tablature-optimizer-weeks-23);
 this document is the order of work and the design behind it.
 
-**Status:** 3.1–3.7 done (2026-11-21); 3.8 in progress (optimizer retuned 2026-11-22; comparison phrases and low-thump filter 2026-11-23). Each milestone below is
+**Status:** 3.1–3.7 done (2026-11-21); 3.8 done (2026-12-03: 78% of notes exactly right on a blind test with the sound profile, decision 027); 3.9 in progress. Each milestone below is
 roughly one commit, and each leaves the test suite green.
 
 ## Scope
@@ -187,7 +187,11 @@ run the Phase 2 pipeline first (shared with `transcribe_audio.py` through
 `pipeline/run.py`); `.mid` files skip it. Renamed from `tab_from_midi.py`,
 since it takes audio too and detects the input type from the extension.
 
-### 3.8 Baseline vs optimizer
+### 3.8 Baseline vs optimizer ✅
+Done 2026-12-03. Single notes, end to end with the sound profile: 81% (fresh
+clips, decision 023) and 78% (second blind test, decision 027). Open items
+moved on: extra low notes, the first note's lack of context, the G and B
+strings at low frets.
 - ✅ Nine fixed test phrases in `tab/phrases.py` (open position, mid-neck, high
   run, repeated notes, jump, pentatonic box, melody at frets 7–10, low riff,
   full-neck arpeggio).
@@ -265,9 +269,9 @@ Started 2026-12-01 while 3.8's last fresh clips are recorded (decision 025).
 - ✅ Scored on GuitarSet's accompaniment files, players 00-03
   (`score_guitarset.py --comp`, decision 026): 80.8% vs 80.7% note by note,
   and no two notes on one string at once (1,094 note by note).
-- Next: the single notes and pairs between chords do worse than note by note
-  (80.3% vs 82.9%); look at how the hand carries over after a chord, tuning on
-  players 00-03 only. Score 04-05 once, when that's settled.
+- ✅ Chord height cost paid once, from the mean fret (decision 028): 83.6%;
+  single notes between chords now about even with note by note.
+- Score players 04-05 once, at the end of 3.9.
 - Still to do: reference tabs for chord recordings (the seven early clips and
   new ones), and scoring on them; chord settings for the single-note filters
   (now simply off with `--chords`), the sound profile and alternative tabs;

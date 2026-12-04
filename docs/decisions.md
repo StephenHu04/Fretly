@@ -785,3 +785,35 @@ low notes (28, mostly G2/E2/A2 and some C3/D3), and `clip_d` (6 of 12), whose
 G and B string notes at frets 2-5 are where the sound model is weakest.
 These clips are now used; further tuning needs new ones.
 
+---
+
+## 028 — A chord pays the height cost once, from its mean fret
+
+**Date:** 2026-12-03 · **Status:** Accepted
+
+**Context.** With 025's rule, every fretted note of a chord paid the height
+cost (distance from `home_fret`), so a four-note chord was pulled toward fret
+6 four times as hard as a single note. On GuitarSet comp files (players
+00-03), chord mode was worse than note by note on the single notes and pairs
+between chords (80.3% vs 82.9%, 78.1% vs 79.7%).
+
+**Decision.** A chord's height cost is `height_weight × |mean fretted fret −
+home_fret|`, once per chord. Single notes are unchanged. Variants tried, all on
+players 00-03, in this order:
+
+| Variant | Total | Single | Pair | 3+ |
+|---|---|---|---|---|
+| per note (025) | 80.8% | 80.3% | 78.1% | 81.6% |
+| fingers move from the nearest edge of the chord's window | 80.4% | 79.6% | 77.4% | 81.5% |
+| once, from the lowest fretted note | 82.4% | 82.1% | 79.7% | 83.3% |
+| per note + nearest edge | 81.8% | 81.3% | 79.4% | 82.6% |
+| **once, from the mean fret** | **83.6%** | **82.6%** | **80.7%** | **84.6%** |
+
+Note by note, for comparison: 80.7% (82.9 / 79.7 / 80.5). Stopped there to
+avoid fitting these four players; 04-05 not yet scored on chords.
+
+**Consequences.** Still no two notes on one string. By player against note by
+note: 00 92.3% vs 82.6%, 01 78.2% vs 79.5%, 02 77.6% vs 76.4%, 03 82.7% vs
+84.0%. The other chord costs (string change and finger movement from the
+anchor, open strings once) are unchanged and untuned.
+

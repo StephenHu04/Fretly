@@ -15,12 +15,14 @@ An end-to-end audio-to-tablature transcription engine combining polyphonic pitch
   [benchmarked](#benchmarking), and has been checked against
   [eight real recordings](#observed-on-real-recordings) (97% of played notes found, 91% of
   detected notes correct).
-- Phase 3 (tablature optimizer): in progress, at milestone 3.8 (quality). The
+- Phase 3 (tablature optimizer): in progress, at milestone 3.9 (chords); 3.8
+  (quality) was done on 2026-12-03 with 78% of notes exactly right on a blind
+  test. The
   fretboard model, cleanup filters, lowest-fret baseline, playability metrics,
   dynamic programming optimizer, plain-text tab output, an
   [audio-to-tab command](#making-tabs), playing styles, hints, alternative tabs
   and [telling the string from the sound](#telling-the-string-from-the-sound)
-  are done. Chords (3.9) come next (see the [plan](docs/phase-3-plan.md)).
+  are done. Chords are started (see the [plan](docs/phase-3-plan.md)).
 
 ## Setup
 
@@ -329,18 +331,19 @@ playing, so the style is the user's choice:
 
 **Chords.** `python scripts/score_guitarset.py --comp` scores the
 accompaniment files (players 00-03, 120 files, 31,410 notes), which are mostly
-chords. Measured 2026-12-02 (decisions 025, 026):
+chords. Measured 2026-12-03 (decisions 025, 026, 028):
 
 | | Player's string and fret | Two notes on one string at once |
 |---|---|---|
-| Chord shapes (`--chords`) | 80.8% | 0 |
+| Chord shapes (`--chords`) | 83.6% | 0 |
 | Optimizer, note by note | 80.7% | 1,094 |
 | Baseline | 52.7% | 3,082 |
 
-Chord shapes never put two notes on one string, and do better on chords of
-three or more notes (81.6% vs 80.5%), but worse on the single notes and pairs
-between chords (80.3% vs 82.9%, 78.1% vs 79.7%); by player, from +5.7 points
-(00) to -3.7 (01). Players 04-05 haven't been scored on chords yet.
+Chord shapes never put two notes on one string. Against note by note they do
+better on chords of three or more notes (84.6% vs 80.5%) and pairs (80.7% vs
+79.7%), and about the same on single notes between chords (82.6% vs 82.9%).
+By player: 00 +9.7 points, 02 +1.2, 01 -1.3, 03 -1.3. These four players were
+used to choose the chord rules; players 04-05 are kept for a final check.
 
 To run it, download `annotation.zip` (39 MB) from
 [Zenodo](https://zenodo.org/records/3371780) into `data/guitarset/`
