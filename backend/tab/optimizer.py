@@ -130,14 +130,14 @@ def _shape_step(
 
     A single note is exactly ``_step``. For a chord, every fretted note joins
     the hand window at once; string changes and finger movement are measured
-    from the shape's anchor (its lowest fretted note), and each fretted note
-    pays the height cost, as single notes do.
+    from the shape's anchor (its lowest fretted note). The height cost is paid
+    once, from the shape's mean fretted fret (decision 028).
     """
     if len(shape) == 1:
         return _step(prev, hand, shape[0], settings, rest_s)
     base = anchor(shape)
     frets = [p.fret for p in shape if not p.is_open]
-    cost = settings.height_weight * sum(abs(f - settings.home_fret) for f in frets)
+    cost = settings.height_weight * abs(sum(frets) / len(frets) - settings.home_fret) if frets else 0.0
     if prev is not None:
         cost += settings.string_weight * abs(base.string - prev.string)
     if frets:
