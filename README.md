@@ -498,6 +498,11 @@ what each filter contributes. Results are in [Observed on real recordings](#obse
 `--profile profile.json` makes the optimizer's in-tab score use the sound
 profile; the fret scores use no audio, so they don't change.
 
+The model's notes for each clip are saved next to its MIDI
+(`outputs/evaluate/<clip>.notes.json`) and reused while the audio and settings
+are unchanged, so a second run takes about a second instead of 20;
+`--no-cache` runs the model again. `calibrate.py` does the same.
+
 Clips in `samples/holdout/` are skipped by default. They're kept back so the
 final score comes from recordings nothing was tuned on; score them with
 `python scripts/evaluate.py --holdout`.

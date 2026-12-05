@@ -76,11 +76,12 @@ def evaluate_clip(
     filters: dict[str, bool],
     settings: OptimizerSettings,
     profile: Profile | None = None,
+    cache: bool = True,
 ) -> dict[str, Any]:
     positions = parse_reference(reference.read_text(encoding="utf-8"), fretboard)
     pitches = [fretboard.pitch_at(p) for p in positions]
 
-    _, result, _ = transcribe_file(audio, out_dir)
+    _, result, _ = transcribe_file(audio, out_dir, cache=cache)
     cleanup = clean_notes(result.notes, fretboard, **filters)
     detection = score_detection(pitches, cleanup.kept)
 
@@ -183,6 +184,7 @@ def main(argv: list[str] | None = None) -> int:
     cli.add_profile(parser, "Sound profile from calibrate.py; the optimizer's in-tab score uses it")
     cli.add_filter_flags(parser)
     parser.add_argument("--out-dir", type=Path, default=Path("outputs/evaluate"))
+    parser.add_argument("--no-cache", action="store_true", help="Run the model again even if its notes for a clip are saved")
     parser.add_argument("-v", "--verbose", action="store_true", help="List missed and extra notes")
     parser.add_argument("--json", action="store_true", help="Print JSON output")
     args = parser.parse_args(argv)
@@ -200,7 +202,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"skipping {reference.name}: no matching audio file", file=sys.stderr)
             continue
         try:
-            clips.append(evaluate_clip(reference, audio, fretboard, args.out_dir, filters, STYLES[args.style], profile))
+            clips.append(evaluate_clip(reference, audio, fretboard, args.out_dir, filters, STYLES[args.style], profile,
+                                        cache=not args.no_cache))
         except PipelineError as exc:
             print(f"error [{exc.code}] in {audio.name}: {exc.message}", file=sys.stderr)
             return 1

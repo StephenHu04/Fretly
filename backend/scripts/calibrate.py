@@ -67,7 +67,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"error: no {stem} recording in {args.folder}", file=sys.stderr)
             return 1
         try:
-            _, result, _ = transcribe_file(audio, args.out_dir)
+            _, result, _ = transcribe_file(audio, args.out_dir, cache=True)
         except PipelineError as exc:
             print(f"error [{exc.code}] in {audio.name}: {exc.message}", file=sys.stderr)
             return 1
