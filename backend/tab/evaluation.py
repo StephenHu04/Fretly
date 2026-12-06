@@ -11,7 +11,8 @@ Plus one end-to-end score that combines both: played notes that end up in the
 final tab exactly as played.
 
 Reference files are the ``*.tab.txt`` files in ``samples/``: a tab for people
-plus one ``# <n> <string> <fret> <name> <pitch>`` comment line per note.
+plus one ``# <n> <string> <fret> <name> <pitch>`` comment line per note, or
+per chord with its notes separated by commas (``# 1  E 3 G2 43, A 2 B2 47``).
 """
 
 from __future__ import annotations
@@ -25,28 +26,32 @@ from tab.assign import Assignment
 from tab.fretboard import Fretboard, Position
 from tab.render import string_labels
 
-_NOTE_LINE = re.compile(r"^#\s*\d+\s+(\S+)\s+(\d+)\s+\S+\s+(\d+)\s*$")
+_NOTE_LINE = re.compile(r"^#\s*\d+\s+(.*)$")
+_NOTE = re.compile(r"^(\S+)\s+(\d+)\s+\S+\s+(\d+)$")
 
 
 def parse_reference(text: str, fretboard: Fretboard) -> list[Position]:
     """Read the per-note lines of a reference tab, in order.
 
+    A chord line gives its notes in the order written (low string first).
     Raises ValueError for an unknown string label or a pitch that doesn't
     match its string and fret, so typos in a reference can't skew a score.
     """
     strings = {label.strip(): i for i, label in enumerate(string_labels(fretboard), start=1)}
     positions = []
     for line in text.splitlines():
-        match = _NOTE_LINE.match(line.strip())
-        if not match:
+        line_match = _NOTE_LINE.match(line.strip())
+        notes = [_NOTE.match(part.strip()) for part in line_match.group(1).split(",")] if line_match else []
+        if not notes or not all(notes):
             continue
-        label, fret, pitch = match.group(1), int(match.group(2)), int(match.group(3))
-        if label not in strings:
-            raise ValueError(f"unknown string {label!r} in: {line.strip()}")
-        position = Position(strings[label], fret)
-        if fretboard.pitch_at(position) != pitch:
-            raise ValueError(f"string {label} fret {fret} isn't MIDI {pitch}: {line.strip()}")
-        positions.append(position)
+        for match in notes:
+            label, fret, pitch = match.group(1), int(match.group(2)), int(match.group(3))
+            if label not in strings:
+                raise ValueError(f"unknown string {label!r} in: {line.strip()}")
+            position = Position(strings[label], fret)
+            if fretboard.pitch_at(position) != pitch:
+                raise ValueError(f"string {label} fret {fret} isn't MIDI {pitch}: {line.strip()}")
+            positions.append(position)
     return positions
 
 

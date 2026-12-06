@@ -36,6 +36,13 @@ def test_parse_reference() -> None:
     assert parse_reference(REFERENCE, BOARD) == [Position(1, 0), Position(2, 8)]
 
 
+def test_parse_reference_reads_chord_lines() -> None:
+    text = "# 1  A 3 C3 48, D 2 E3 52, G 0 G3 55\n# 2  e 0  E4  64\n"
+    assert parse_reference(text, BOARD) == [Position(5, 3), Position(4, 2), Position(3, 0), Position(1, 0)]
+    with pytest.raises(ValueError, match="isn't MIDI"):
+        parse_reference("# 1  A 3 C3 48, D 3 E3 52\n", BOARD)
+
+
 def test_parse_reference_rejects_mismatched_pitch() -> None:
     with pytest.raises(ValueError, match="isn't MIDI"):
         parse_reference("# 1  e 3  E4  64\n", BOARD)
