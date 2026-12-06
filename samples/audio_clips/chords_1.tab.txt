@@ -1,0 +1,16 @@
+# Reference tab for chords_1.m4a (what was actually played)
+# Recorded on a phone (iPhone, M4A/AAC, 48 kHz mono), 30.0 s, standard tuning.
+# Chords: the notes of each chord are stacked in one column.
+
+e|-3---0---2---0--|
+B|-0---0---0---0--|
+G|-0---0---2---0--|
+D|-0---2---0---2--|
+A|-2---3-------2--|
+E|-3-----------0--|
+
+# The same 4 chords in order: string, fret, pitch (MIDI), low string to high
+# 1  E 3 G2 43, A 2 B2 47, D 0 D3 50, G 0 G3 55, B 0 B3 59, e 3 G4 67
+# 2  A 3 C3 48, D 2 E3 52, G 0 G3 55, B 0 B3 59, e 0 E4 64
+# 3  D 0 D3 50, G 2 A3 57, B 0 B3 59, e 2 F#4 66
+# 4  E 0 E2 40, A 2 B2 47, D 2 E3 52, G 0 G3 55, B 0 B3 59, e 0 E4 64
