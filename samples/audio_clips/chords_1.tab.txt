@@ -1,6 +1,7 @@
 # Reference tab for chords_1.m4a (what was actually played)
 # Recorded on a phone (iPhone, M4A/AAC, 48 kHz mono), 30.0 s, standard tuning.
 # Chords: the notes of each chord are stacked in one column.
+# Each chord is strummed once (one down strum), with pauses between chords.
 
 e|-3---0---2---0--|
 B|-0---0---0---0--|
