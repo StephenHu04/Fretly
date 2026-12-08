@@ -448,17 +448,19 @@ Acceptance criteria:
 
 **Goal:** Expose the pipeline through an API.
 
+Detailed plan and order of work: [docs/phase-4-plan.md](docs/phase-4-plan.md).
+
 Tasks:
 
-- [ ] Create the FastAPI application.
-- [ ] Add upload and validation endpoints.
-- [ ] Add transcription job creation and status retrieval.
-- [ ] Wrap the working pipeline in a background task.
-- [ ] Add job state transitions and error handling.
+- [x] Create the FastAPI application.
+- [x] Add upload and validation endpoints.
+- [x] Add transcription job creation and status retrieval.
+- [x] Wrap the working pipeline in a background task.
+- [x] Add job state transitions and error handling.
 - [ ] Add Redis and Celery or RQ when needed.
 - [ ] Add PostgreSQL persistence when job metadata needs to survive restarts.
 - [ ] Add local object storage or a clear storage abstraction.
-- [ ] Add progress delivery through SSE, WebSockets, or polling.
+- [x] Add progress delivery through SSE, WebSockets, or polling. (Polling for now.)
 - [ ] Load the model once per worker process, not once per job (if the
       Phase 2 benchmark shows cold start dominates).
 - [ ] Cache results by content hash (SHA-256 of audio + settings) so

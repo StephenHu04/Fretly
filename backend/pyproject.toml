@@ -12,6 +12,10 @@ dependencies = [
     "numpy>=1.26,<3",
     "pretty-midi>=0.2.10,<0.3",
     "soundfile>=0.12,<0.14",
+    # HTTP API (Phase 4)
+    "fastapi>=0.165,<0.166",
+    "python-multipart>=0.0.20,<0.1",
+    "uvicorn>=0.38,<1",
 ]
 
 [project.optional-dependencies]
@@ -21,12 +25,13 @@ transcription = [
     "basic-pitch==0.4.0",
 ]
 dev = [
+    "httpx2>=2.18,<3",  # FastAPI's test client
     "pytest>=8,<10",
     "ruff>=0.17,<0.18",
 ]
 
 [tool.setuptools.packages.find]
-include = ["pipeline*", "tab*"]
+include = ["app*", "pipeline*", "tab*"]
 
 [tool.ruff]
 target-version = "py311"

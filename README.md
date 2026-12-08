@@ -22,7 +22,11 @@ An end-to-end audio-to-tablature transcription engine combining polyphonic pitch
   dynamic programming optimizer, plain-text tab output, an
   [audio-to-tab command](#making-tabs), playing styles, hints, alternative tabs
   and [telling the string from the sound](#telling-the-string-from-the-sound)
-  are done. Chords are started (see the [plan](docs/phase-3-plan.md)).
+  are done. Chords are started (see the [plan](docs/phase-3-plan.md)) and
+  wait for chord recordings.
+- Phase 4 (API and background jobs): started 2026-12-07 alongside 3.9. A
+  [local API](#api) takes an upload and makes the tab in a background job
+  (see the [plan](docs/phase-4-plan.md)).
 
 ## Setup
 
@@ -536,6 +540,39 @@ what staying in one position takes. Fret travel counts finger moves inside a
 box too, so since decision 015 (which stopped charging those as hand movement)
 and the weights were tuned on real players (decision 018) it's slightly higher than the baseline's. A test keeps these guarantees.
 
+## API
+
+```bash
+cd backend
+uvicorn app.main:app --reload      # http://localhost:8000/docs lists the endpoints
+```
+
+| Method | Endpoint | What it does |
+|---|---|---|
+| POST | `/api/transcriptions` | Upload one recording (form field `file`). Returns the job at once (202) |
+| GET | `/api/transcriptions/{id}` | The job: status, file name, length, error |
+| GET | `/api/transcriptions/{id}/status` | Just the stage, and whether it's finished |
+| GET | `/api/transcriptions/{id}/result` | The tab, its notes with string and fret, and metrics (409 until done) |
+
+```bash
+curl -F "file=@../samples/audio_clips/no_chord1.m4a" localhost:8000/api/transcriptions
+curl localhost:8000/api/transcriptions/<id>/status
+curl localhost:8000/api/transcriptions/<id>/result
+```
+
+The upload is checked (type, size, whether it decodes, length) before a job is
+made, so a bad file is refused straight away. A job goes pending →
+preprocessing → transcribing → post-processing → optimizing the tab →
+completed, or failed. Errors always look like
+`{"error": {"code": "...", "message": "..."}}`; unexpected failures show only
+a generic message and are logged on the server. The tab is the same as
+`make_tab.py` with its defaults.
+
+For now jobs are kept in memory (lost on restart) and run one at a time on a
+background thread; files go to a `fretly-jobs` folder in the system temp
+folder and aren't cleaned up. The model is still loaded for every job, and
+max fret, style and chords can't be set yet. These are the next milestones.
+
 ## Benchmarking
 
 From `backend/` with the environment active:
@@ -610,6 +647,9 @@ ruff check .        # add --fix to apply safe fixes
 
 ```text
 backend/
+  app/main.py                    HTTP API: upload, job status, result
+  app/jobs.py                    job stages and the in-memory job store
+  app/service.py                 the pipeline as one call that reports its stages
   pipeline/errors.py             PipelineError base (stable code + user-safe message)
   pipeline/audio_validation.py   audio inspection and validation
   pipeline/preprocess.py         FFmpeg conversion to mono 22.05 kHz WAV
