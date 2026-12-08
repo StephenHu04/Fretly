@@ -19,6 +19,7 @@ Usage:
     python scripts/evaluate.py --holdout             # only ../samples/holdout
     python scripts/evaluate.py --json
     python scripts/evaluate.py --profile ../samples/calibration/profile.json  # optimizer hears strings
+    python scripts/evaluate.py ../samples/audio_clips/chords_1.tab.txt --chords  # chord mode, as make_tab --chords
 """
 
 from __future__ import annotations
@@ -36,7 +37,7 @@ from pipeline.run import preprocessed_path, transcribe_file
 from tab import cli
 from tab.assign import assign_lowest_fret
 from tab.cleanup import clean_notes
-from tab.evaluation import exact_in_tab, parse_reference, position_agreement, score_detection
+from tab.evaluation import exact_in_tab, parse_reference_chords, position_agreement, score_detection
 from tab.fretboard import Fretboard
 from tab.optimizer import STYLES, OptimizerSettings, assign_optimized
 from tab.string_model import Profile, read_samples
@@ -77,25 +78,38 @@ def evaluate_clip(
     settings: OptimizerSettings,
     profile: Profile | None = None,
     cache: bool = True,
+    chords: bool = False,
 ) -> dict[str, Any]:
-    positions = parse_reference(reference.read_text(encoding="utf-8"), fretboard)
+    reference_chords = parse_reference_chords(reference.read_text(encoding="utf-8"), fretboard)
+    positions = [p for chord in reference_chords for p in chord]
     pitches = [fretboard.pitch_at(p) for p in positions]
 
     _, result, _ = transcribe_file(audio, out_dir, cache=cache)
-    cleanup = clean_notes(result.notes, fretboard, **filters)
+    samples = read_samples(preprocessed_path(audio, out_dir)) if profile or filters["split_notes"] else None
+    cleanup = clean_notes(result.notes, fretboard, **filters, samples=samples)
     detection = score_detection(pitches, cleanup.kept)
 
     # Fret choices are scored on the reference notes, so transcription
-    # mistakes can't affect them. Timing is synthetic (one note every 0.3 s).
-    ref_notes = [NoteEvent(i * 0.3, (i + 1) * 0.3, p, 80) for i, p in enumerate(pitches)]
-    assigners = (("optimized", partial(assign_optimized, settings=settings)), ("baseline", assign_lowest_fret))
-    agreement = {
-        name: position_agreement(positions, [t.position for t in assign(ref_notes, fretboard).notes])
-        for name, assign in assigners
-    }
+    # mistakes can't affect them. Timing is synthetic (one note or chord
+    # every 0.3 s); with ``chords`` a chord's notes start together.
+    ref_notes = [
+        NoteEvent(i * 0.3, (i + 1) * 0.3, fretboard.pitch_at(p), 80)
+        for i, chord in enumerate(reference_chords if chords else [[p] for p in positions])
+        for p in chord
+    ]
+    optimized = partial(assign_optimized, settings=settings, chords=chords)
+    assigners = (("optimized", optimized), ("baseline", assign_lowest_fret))
+
+
+    def placed(assign: Any) -> list[Any]:
+        """Each reference note's assigned position, in reference order (a chord's notes may come back reordered)."""
+        by_note = {id(t.note): t.position for t in assign(ref_notes, fretboard).notes}
+        return [by_note[id(n)] for n in ref_notes]
+
+    agreement = {name: position_agreement(positions, placed(assign)) for name, assign in assigners}
     in_tab = {name: exact_in_tab(positions, assign(cleanup.kept, fretboard), fretboard) for name, assign in assigners}
     if profile:
-        sound = profile.string_probabilities(read_samples(preprocessed_path(audio, out_dir)), cleanup.kept, fretboard)
+        sound = profile.string_probabilities(samples, cleanup.kept, fretboard)
         heard = assign_optimized(cleanup.kept, fretboard, settings, sound=sound)
         in_tab["optimized"] = exact_in_tab(positions, heard, fretboard)
     return {
@@ -183,6 +197,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--style", choices=list(STYLES), default="balanced", help="Playing style for the optimizer")
     cli.add_profile(parser, "Sound profile from calibrate.py; the optimizer's in-tab score uses it")
     cli.add_filter_flags(parser)
+    parser.add_argument("--chords", action="store_true",
+                        help="Expect chords: single-note filters off and chords placed together, as make_tab --chords")
     parser.add_argument("--out-dir", type=Path, default=Path("outputs/evaluate"))
     parser.add_argument("--no-cache", action="store_true", help="Run the model again even if its notes for a clip are saved")
     parser.add_argument("-v", "--verbose", action="store_true", help="List missed and extra notes")
@@ -190,7 +206,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     fretboard = cli.fretboard_from(args, parser)
-    filters = cli.enabled_filters(args)
+    if args.chords and args.profile:
+        parser.error("--chords doesn't work with --profile yet")
+    filters = cli.enabled_filters(args, chords=args.chords)
     profile = cli.profile_from(args, parser)
     clips = []
     if args.holdout and args.paths:
@@ -203,7 +221,7 @@ def main(argv: list[str] | None = None) -> int:
             continue
         try:
             clips.append(evaluate_clip(reference, audio, fretboard, args.out_dir, filters, STYLES[args.style], profile,
-                                        cache=not args.no_cache))
+                                        cache=not args.no_cache, chords=args.chords))
         except PipelineError as exc:
             print(f"error [{exc.code}] in {audio.name}: {exc.message}", file=sys.stderr)
             return 1

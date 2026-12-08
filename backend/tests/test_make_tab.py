@@ -186,9 +186,12 @@ def test_chords_turn_off_the_single_note_filters() -> None:
 
     from tab.cli import FILTERS, enabled_filters
 
-    args = argparse.Namespace(**{flag[2:].replace("-", "_"): False for flag, _ in FILTERS.values()})
+    args = argparse.Namespace(split_filter=False, **{flag[2:].replace("-", "_"): False for flag, _ in FILTERS.values()})
     assert enabled_filters(args, chords=True) == {
         "octave_ghosts": False, "ringing_open_strings": True, "low_thumps": False,
-        "shared_onsets": False, "quiet_blips": False,
+        "shared_onsets": False, "quiet_blips": False, "split_notes": False,
     }
-    assert all(enabled_filters(args).values())
+    assert enabled_filters(args) == dict.fromkeys(FILTERS, True) | {"split_notes": False}
+    args.split_filter = True
+    assert enabled_filters(args, chords=True)["split_notes"]
+    assert not enabled_filters(args, audio=False)["split_notes"]

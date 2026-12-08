@@ -1,16 +1,21 @@
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 from pipeline.midi_parser import NoteEvent
 from tab.cleanup import (
     BlipFilterSettings,
     CleanupResult,
+    FilterResult,
     GhostFilterSettings,
     OnsetFilterSettings,
     RingingFilterSettings,
+    SplitFilterSettings,
     ThumpFilterSettings,
     clean_notes,
+    merge_split_notes,
+    onset_attack_db,
     remove_low_thumps,
     remove_octave_ghosts,
     remove_quiet_blips,
@@ -18,6 +23,7 @@ from tab.cleanup import (
     remove_shared_onsets,
 )
 from tab.fretboard import Fretboard
+from tab.string_model import SAMPLE_RATE
 
 
 def note(start: float, pitch: int, velocity: int = 100, length: float = 0.4) -> NoteEvent:
@@ -288,3 +294,60 @@ def test_blips_need_enough_notes_for_a_median() -> None:
 def test_invalid_blip_settings_are_rejected(kwargs: dict[str, float]) -> None:
     with pytest.raises(ValueError):
         BlipFilterSettings(**kwargs)
+
+
+def _plucks(onsets: list[float], pitch: int = 64, length_s: float = 2.0) -> np.ndarray:
+    """One string plucked at each of ``onsets`` (seconds): a decaying harmonic tone, cut off by the next pluck."""
+    t = np.arange(int(length_s * SAMPLE_RATE)) / SAMPLE_RATE
+    f0 = 440.0 * 2 ** ((pitch - 69) / 12)
+    out = np.zeros_like(t)
+    for onset, until in zip(onsets, [*onsets[1:], length_s], strict=True):
+        since = np.clip(t - onset, 0, None)
+        tone = sum(np.sin(2 * np.pi * k * f0 * since) / k for k in range(1, 5))
+        out += np.where((t >= onset) & (t < until), tone * np.exp(-8 * since), 0.0)
+    return out.astype(np.float32)
+
+
+def test_a_note_split_without_a_new_attack_is_joined() -> None:
+    samples = _plucks([0.2])
+    first, second = NoteEvent(0.2, 0.7, 64, 90), NoteEvent(0.7, 1.4, 64, 70)
+    result = merge_split_notes([second, first], samples)
+    assert result.kept == [NoteEvent(0.2, 1.4, 64, 90)]
+    assert result.removed == [second]
+    assert onset_attack_db(samples, second) < SplitFilterSettings().min_attack_db
+
+
+def test_a_real_quick_repeat_is_kept() -> None:
+    samples = _plucks([0.2, 0.5])
+    notes = [NoteEvent(0.2, 0.5, 64, 90), NoteEvent(0.5, 1.0, 64, 85)]
+    assert merge_split_notes(notes, samples) == FilterResult(notes, [])
+
+
+def test_only_back_to_back_notes_of_the_same_pitch_are_joined() -> None:
+    samples = _plucks([0.2])
+    later = [NoteEvent(0.2, 0.6, 64, 90), NoteEvent(0.7, 1.0, 64, 70)]  # 0.1 s gap
+    other_pitch = [NoteEvent(0.2, 0.6, 64, 90), NoteEvent(0.6, 1.0, 65, 70)]
+    assert merge_split_notes(later, samples).removed == []
+    assert merge_split_notes(other_pitch, samples).removed == []
+
+
+def test_a_chain_of_splits_becomes_one_note() -> None:
+    samples = _plucks([0.2])
+    notes = [NoteEvent(0.2, 0.5, 64, 90), NoteEvent(0.5, 0.9, 64, 70), NoteEvent(0.9, 1.5, 64, 60)]
+    result = merge_split_notes(notes, samples)
+    assert result.kept == [NoteEvent(0.2, 1.5, 64, 90)] and len(result.removed) == 2
+
+
+def test_split_filter_is_off_by_default_and_needs_samples() -> None:
+    notes = [NoteEvent(0.2, 0.7, 64, 90), NoteEvent(0.7, 1.4, 64, 70)]
+    assert "split_note" not in clean_notes(notes, BOARD).removed
+    with pytest.raises(ValueError, match="needs the audio"):
+        clean_notes(notes, BOARD, split_notes=True)
+    result = clean_notes(notes, BOARD, split_notes=True, samples=_plucks([0.2]))
+    assert result.removed["split_note"] == [notes[1]]
+
+
+@pytest.mark.parametrize("kwargs", [{"max_gap_s": -0.1}, {"window_s": 0}, {"harmonics": 0}])
+def test_invalid_split_settings_are_rejected(kwargs: dict[str, float]) -> None:
+    with pytest.raises(ValueError):
+        SplitFilterSettings(**kwargs)

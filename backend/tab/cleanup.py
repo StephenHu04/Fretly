@@ -10,6 +10,8 @@
 - Shared onsets: with single notes, one pluck starts one note (decision 020).
 - Quiet blips: short notes far quieter than the clip's typical note, from
   handling noise and the body, mostly before the first note (decision 024).
+- Split notes: one ringing note heard as two, the second starting as the
+  first ends with no new attack in the audio (decision 029). Off by default.
 
 Left in, all of them become notes nobody played.
 """
@@ -17,11 +19,14 @@ Left in, all of them become notes nobody played.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from statistics import median
+
+import numpy as np
 
 from pipeline.midi_parser import NoteEvent
 from tab.fretboard import Fretboard
+from tab.string_model import SAMPLE_RATE
 
 OCTAVE = 12
 
@@ -223,6 +228,85 @@ def remove_quiet_blips(notes: Iterable[NoteEvent], settings: BlipFilterSettings 
 
 
 @dataclass(frozen=True)
+class SplitFilterSettings:
+    # Chosen on the development clips (2026-12-07, decision 029): all 11 real
+    # repeats rose 13.8 dB or more, 11 of 12 split notes 5.3 dB or less.
+    max_gap_s: float = 0.03  # second part starts this close to the first part's end
+    min_attack_db: float = 9.5  # a rise at least this big is a new pluck
+    window_s: float = 0.025  # energy is compared over this long before and after the onset
+    search_s: float = 0.03  # the onset is searched this far either side of the reported time
+    harmonics: int = 5
+
+    def __post_init__(self) -> None:
+        if self.max_gap_s < 0 or self.search_s < 0:
+            raise ValueError("max_gap_s and search_s must be non-negative")
+        if self.window_s <= 0 or self.harmonics < 1:
+            raise ValueError("window_s must be positive and harmonics at least 1")
+
+
+_ATTACK_FFT = 2048
+
+
+def _harmonic_energy_db(segment: np.ndarray, pitch: int, harmonics: int) -> float:
+    if len(segment) < 2:
+        return -120.0
+    mag = np.abs(np.fft.rfft(segment * np.hanning(len(segment)), _ATTACK_FFT))
+    f0 = 440.0 * 2 ** ((pitch - 69) / 12)
+    energy = 0.0
+    for k in range(1, harmonics + 1):
+        centre = round(k * f0 * _ATTACK_FFT / SAMPLE_RATE)
+        if centre + 1 >= len(mag):
+            break
+        energy += float(mag[centre - 1 : centre + 2].sum()) ** 2
+    return 10 * np.log10(energy + 1e-12)
+
+
+def onset_attack_db(samples: np.ndarray, note: NoteEvent, settings: SplitFilterSettings | None = None) -> float:
+    """How much the note's harmonics rise at its onset, in dB (largest rise near the reported time)."""
+    settings = settings or SplitFilterSettings()
+    window = int(settings.window_s * SAMPLE_RATE)
+    step = int(0.005 * SAMPLE_RATE)
+    reach = int(settings.search_s * SAMPLE_RATE)
+    centre = int(note.start_s * SAMPLE_RATE)
+    rises = []
+    for i in range(centre - reach, centre + reach + 1, step):
+        if i - window < 0 or i + window > len(samples):
+            continue
+        before = _harmonic_energy_db(samples[i - window : i], note.pitch, settings.harmonics)
+        after = _harmonic_energy_db(samples[i : i + window], note.pitch, settings.harmonics)
+        rises.append(after - before)
+    return max(rises, default=0.0)
+
+
+def merge_split_notes(
+    notes: Iterable[NoteEvent], samples: np.ndarray, settings: SplitFilterSettings | None = None
+) -> FilterResult:
+    """Join notes the model split in two: same pitch, back to back, no new attack.
+
+    The model sometimes ends a ringing note and starts it again. Timing and
+    loudness alone can't tell that from a real quick repeat, but a real repeat
+    is a new pluck and its harmonics jump in the audio. The first part is kept
+    and lengthened to the end of the second; the second parts are returned as
+    removed. A chain of splits becomes one note.
+    """
+    settings = settings or SplitFilterSettings()
+    kept: list[NoteEvent] = []
+    removed: list[NoteEvent] = []
+    for note in sorted(notes):
+        earlier = next(
+            (i for i in range(len(kept) - 1, -1, -1)
+             if kept[i].pitch == note.pitch and abs(note.start_s - kept[i].end_s) <= settings.max_gap_s),
+            None,
+        )
+        if earlier is not None and onset_attack_db(samples, note, settings) < settings.min_attack_db:
+            kept[earlier] = replace(kept[earlier], end_s=max(kept[earlier].end_s, note.end_s))
+            removed.append(note)
+        else:
+            kept.append(note)
+    return FilterResult(sorted(kept), removed)
+
+
+@dataclass(frozen=True)
 class CleanupResult:
     kept: list[NoteEvent]
     removed: dict[str, list[NoteEvent]]  # reason -> notes removed for it
@@ -236,14 +320,23 @@ def clean_notes(
     low_thumps: bool = True,
     shared_onsets: bool = True,
     quiet_blips: bool = True,
+    *,
+    split_notes: bool = False,
+    samples: np.ndarray | None = None,
 ) -> CleanupResult:
     """Run the enabled filters in order and report what each one removed.
 
-    Quiet blips run last, so the median velocity is taken over notes the other
-    filters kept.
+    Split notes are joined first, so the other filters see whole notes; they
+    need ``samples``, the preprocessed audio. Quiet blips run last, so the
+    median velocity is taken over notes the other filters kept.
     """
     kept = sorted(notes)
     removed: dict[str, list[NoteEvent]] = {}
+    if split_notes:
+        if samples is None:
+            raise ValueError("the split-note filter needs the audio samples")
+        result = merge_split_notes(kept, samples)
+        kept, removed["split_note"] = result.kept, result.removed
     if octave_ghosts:
         result = remove_octave_ghosts(kept)
         kept, removed["octave_ghost"] = result.kept, result.removed

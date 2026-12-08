@@ -449,7 +449,9 @@ ghosts (`--no-ghost-filter` keeps them), open strings ringing after a
 finger lifts (`--no-ring-filter`), quiet low thumps under a louder note
 (`--no-thump-filter`) and, for audio, quieter notes starting together with a
 louder one (`--no-onset-filter`) and short notes far quieter than the rest of
-the clip, mostly handling noise before the first note (`--no-blip-filter`). Each remaining note gets a string and fret,
+the clip, mostly handling noise before the first note (`--no-blip-filter`).
+`--split-filter` (off by default, decision 029) also joins a note the model
+split in two, when the audio shows no new pluck where the second part starts. Each remaining note gets a string and fret,
 and the result prints as tab with playability metrics:
 
 ```text
@@ -473,8 +475,10 @@ position shifts                  0
 Rhythm isn't shown yet: columns are evenly spaced. Simultaneous notes share a
 column. `--chords` places notes that each start within 30 ms of the previous one as
 one shape on distinct strings, within a 4-fret hand span (milestone 3.9, started);
-it turns off the filters that assume single notes and hasn't been scored on
-real chord recordings yet.
+it turns off the filters that assume single notes. On the first real chord
+clips (`chords_1`, `mixed_1`) it puts 38 of 39 notes on the player's string
+and fret when given the right notes, but slow strums and noise between chords
+still cost a lot end to end.
 
 If `make_tab.py` fails with `No module named 'tab'`, the environment was
 installed before the `tab` package existed; rerun `pip install -e . --no-deps`.
@@ -496,7 +500,11 @@ tab. `--no-ghost-filter`, `--no-ring-filter` and `--no-thump-filter` show
 what each filter contributes. Results are in [Observed on real recordings](#observed-on-real-recordings).
 
 `--profile profile.json` makes the optimizer's in-tab score use the sound
-profile; the fret scores use no audio, so they don't change.
+profile; the fret scores use no audio, so they don't change. `--chords` scores
+in chord mode, as `make_tab.py --chords`: reference chords (one `#` line per
+chord, notes separated by commas) are placed together for the fret scores.
+Detection still matches notes in time order, which can miscount notes inside
+a strum.
 
 The model's notes for each clip are saved next to its MIDI
 (`outputs/evaluate/<clip>.notes.json`) and reused while the audio and settings
@@ -610,7 +618,7 @@ backend/
   pipeline/run.py                validate -> preprocess -> transcribe in one call
   tab/fretboard.py               tuning, positions, candidate string/fret positions
   tab/cleanup.py                 cleanup filters: octave ghosts, ringing open strings, low thumps,
-                                 shared onsets, quiet blips
+                                 shared onsets, quiet blips, split notes
   tab/assign.py                  assignment types and the lowest-fret baseline
   tab/metrics.py                 playability metrics (shifts, stretch, travel)
   tab/optimizer.py               dynamic programming (Viterbi) string/fret optimizer

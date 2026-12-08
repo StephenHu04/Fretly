@@ -817,3 +817,51 @@ note: 00 92.3% vs 82.6%, 01 78.2% vs 79.5%, 02 77.6% vs 76.4%, 03 82.7% vs
 84.0%. The other chord costs (string change and finger movement from the
 anchor, open strings once) are unchanged and untuned.
 
+---
+
+## 029 — Join notes the model split in two (opt-in)
+
+**Date:** 2026-12-07 · **Status:** Accepted (off by default)
+
+**Context.** Basic Pitch sometimes ends a ringing note and starts it again at
+the same pitch, at exactly the moment the first part ends. In `chords_1` this
+accounts for about 20 of the 52 extras in chord mode, where most cleanup
+filters are off. A merge on timing alone was rejected during 3.8: in the
+development clips 11 real quick repeats and 12 split notes both start with no
+gap, at similar velocities (0.70-1.10 of the first part).
+
+**Decision.** A real repeat is a new pluck, so the note's harmonics jump in
+the audio; a split note keeps fading. `merge_split_notes` joins a note to an
+earlier note of the same pitch that ends within 30 ms of its start, unless the
+energy at its first five harmonics rises by 9.5 dB or more across its onset
+(25 ms before vs after, largest rise within 30 ms of the reported time). The
+first part is kept and lengthened. It runs first, needs the preprocessed
+audio, and is turned on with `--split-filter` in `make_tab.py` and
+`evaluate.py`, in single-note and chord mode.
+
+The threshold was chosen on the development clips (`neck1`, `no_chord1-6`,
+`pent5`, `fresh1-3`; holdout `clip_a-f`, `cross_descent` and `pos4_riff` not
+used, though an early listing printed `clip_a-f` pairs too and was set aside):
+real repeats rose 13.8-36.4 dB, split notes 0.1-5.3 dB except one at 11.4 dB
+(in `fresh3`, where the scorer may have labelled the wrong half as extra).
+9.5 dB is the middle of the gap. A first try measured the rise differently
+(a ±3% band per harmonic) and suggested 4.5 dB; that was replaced before
+scoring.
+
+**Results.**
+
+| Clips | Extras | Found | In tab |
+|---|---|---|---|
+| 11 single-note dev clips, with profile | 31 → 22 | 143/147 → 143/147 | 134/147 → 134/147 |
+| `chords_1` + `mixed_1`, `--chords` | 57 → 41 | 33/39 → 32/39 | 25/39 → 25/39 |
+
+No played note was removed. The one note fewer "found" in `chords_1` is the
+strum's B3 joined onto a B3 heard 0.14 s earlier, which moves it ahead of the
+strum's lower notes; detection matches in time order, so it counts as missed.
+
+**Consequences.** Off by default until it has been checked on more clips,
+especially new chord clips and quick repeated notes. The extras it leaves in
+chord mode are mostly noise between chords, overtones inside strums and the
+split-up strums themselves (30 ms window, decision 026). Chord scoring that
+matches notes strum by strum is still needed.
+

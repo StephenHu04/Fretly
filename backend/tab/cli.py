@@ -40,6 +40,8 @@ def fretboard_from(args: argparse.Namespace, parser: argparse.ArgumentParser) ->
 def add_filter_flags(parser: argparse.ArgumentParser) -> None:
     for flag, name in FILTERS.values():
         parser.add_argument(flag, action="store_true", help=f"Turn off the {name} filter")
+    parser.add_argument("--split-filter", action="store_true",
+                        help="Join notes the model split in two (audio only; off by default, decision 029)")
 
 
 def enabled_filters(args: argparse.Namespace, audio: bool = True, chords: bool = False) -> dict[str, bool]:
@@ -47,13 +49,16 @@ def enabled_filters(args: argparse.Namespace, audio: bool = True, chords: bool =
 
     Filters that assume misheard audio are off for MIDI, whose notes are
     written; filters that assume single notes are off when chords are expected.
+    The split-note filter is opt-in and also needs the audio samples.
     """
-    return {
+    filters = {
         name: not getattr(args, flag[2:].replace("-", "_"))
         and (audio or name not in AUDIO_ONLY_FILTERS)
         and not (chords and name in SINGLE_NOTE_FILTERS)
         for name, (flag, _) in FILTERS.items()
     }
+    filters["split_notes"] = audio and args.split_filter
+    return filters
 
 
 def add_profile(parser: argparse.ArgumentParser, help: str) -> None:

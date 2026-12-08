@@ -148,13 +148,21 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error [{exc.code}]: {exc.message}", file=sys.stderr)
         return 1
 
-    cleanup = clean_notes(notes, fretboard, **enabled_filters(args, audio=source["type"] == "audio", chords=args.chords))
+    filters = enabled_filters(args, audio=source["type"] == "audio", chords=args.chords)
+    samples = None
+    if profile or filters["split_notes"]:
+        wav = src if args.skip_preprocess else preprocessed_path(src, Path(args.out_dir))
+        try:
+            samples = read_samples(wav)
+        except ValueError as exc:
+            print(f"error [audio]: {exc}", file=sys.stderr)
+            return 1
+    cleanup = clean_notes(notes, fretboard, **filters, samples=samples)
     detected, notes = len(notes), cleanup.kept
     sound = None
     if profile:
-        wav = src if args.skip_preprocess else preprocessed_path(src, Path(args.out_dir))
         try:
-            sound = profile.string_probabilities(read_samples(wav), notes, fretboard)
+            sound = profile.string_probabilities(samples, notes, fretboard)
         except ValueError as exc:
             print(f"error [profile]: {exc}", file=sys.stderr)
             return 1
