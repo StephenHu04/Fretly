@@ -30,20 +30,22 @@ _NOTE_LINE = re.compile(r"^#\s*\d+\s+(.*)$")
 _NOTE = re.compile(r"^(\S+)\s+(\d+)\s+\S+\s+(\d+)$")
 
 
-def parse_reference(text: str, fretboard: Fretboard) -> list[Position]:
-    """Read the per-note lines of a reference tab, in order.
+def parse_reference_chords(text: str, fretboard: Fretboard) -> list[list[Position]]:
+    """Read the per-note lines of a reference tab, in order, one list per line.
 
-    A chord line gives its notes in the order written (low string first).
-    Raises ValueError for an unknown string label or a pitch that doesn't
-    match its string and fret, so typos in a reference can't skew a score.
+    A single note is a list of one; a chord line gives its notes in the order
+    written (low string first). Raises ValueError for an unknown string label
+    or a pitch that doesn't match its string and fret, so typos in a reference
+    can't skew a score.
     """
     strings = {label.strip(): i for i, label in enumerate(string_labels(fretboard), start=1)}
-    positions = []
+    chords = []
     for line in text.splitlines():
         line_match = _NOTE_LINE.match(line.strip())
         notes = [_NOTE.match(part.strip()) for part in line_match.group(1).split(",")] if line_match else []
         if not notes or not all(notes):
             continue
+        chord = []
         for match in notes:
             label, fret, pitch = match.group(1), int(match.group(2)), int(match.group(3))
             if label not in strings:
@@ -51,8 +53,14 @@ def parse_reference(text: str, fretboard: Fretboard) -> list[Position]:
             position = Position(strings[label], fret)
             if fretboard.pitch_at(position) != pitch:
                 raise ValueError(f"string {label} fret {fret} isn't MIDI {pitch}: {line.strip()}")
-            positions.append(position)
-    return positions
+            chord.append(position)
+        chords.append(chord)
+    return chords
+
+
+def parse_reference(text: str, fretboard: Fretboard) -> list[Position]:
+    """Every note of a reference tab in order, chords flattened (see ``parse_reference_chords``)."""
+    return [p for chord in parse_reference_chords(text, fretboard) for p in chord]
 
 
 def match_pitches(reference: Sequence[int], detected: Sequence[int]) -> list[tuple[int, int]]:
