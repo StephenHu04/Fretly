@@ -271,6 +271,14 @@ Started 2026-12-01 while 3.8's last fresh clips are recorded (decision 025).
   and no two notes on one string at once (1,094 note by note).
 - ✅ Chord height cost paid once, from the mean fret (decision 028): 83.6%;
   single notes between chords now about even with note by note.
+- ✅ First real chord clips with tabs: `chords_1` (four strummed chords) and
+  `mixed_1` (single notes and two-note chords). Reference tabs take one line
+  per chord. `evaluate.py --chords` scores in chord mode: given the right
+  notes, 38 of 39 land on the player's string and fret.
+- ✅ Split-note filter, opt-in (`--split-filter`, decision 029).
+- Found on `chords_1`: real strums take 0.2-0.35 s, far more than the 30 ms
+  window, so strums are split up; noise between chord changes is the largest
+  source of extras left. Both need more chord clips at normal strumming speed.
 - Score players 04-05 once, at the end of 3.9.
 - Still to do: reference tabs for chord recordings (the seven early clips and
   new ones), and scoring on them; chord settings for the single-note filters
