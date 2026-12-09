@@ -5,18 +5,24 @@ Run locally (from backend/):
 
 Uploads are checked (type, size, whether they decode, length) before a job is
 created, so a bad file is refused at once. Accepted jobs run one at a time on
-a background thread; clients poll ``/status`` and then fetch ``/result``.
-Every error has the shape ``{"error": {"code": ..., "message": ...}}``.
+a background thread, which loads the model once when the server starts
+(decision 008); clients poll ``/status`` and then fetch ``/result``. An upload
+identical to an earlier finished one (same bytes, by SHA-256) is answered from
+memory without running the model. Every error has the shape
+``{"error": {"code": ..., "message": ...}}``.
 """
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import shutil
 import tempfile
+import threading
 from collections.abc import AsyncIterator, Callable
 from concurrent.futures import Executor, ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +34,7 @@ from app.jobs import Job, JobError, JobStatus, JobStore
 from app.service import make_tab
 from pipeline.audio_validation import DEFAULT_MAX_FILE_BYTES, SUPPORTED_EXTENSIONS, validate_audio
 from pipeline.errors import PipelineError
+from pipeline.transcribe import PredictFn, load_model_predict
 
 log = logging.getLogger(__name__)
 
@@ -50,17 +57,36 @@ def create_app(
     executor: Executor | None = None,
     tab_maker: TabMaker = make_tab,
     max_upload_bytes: int = DEFAULT_MAX_FILE_BYTES,
+    load_predict: Callable[[], PredictFn] = load_model_predict,
 ) -> FastAPI:
-    """Build the app. Tests pass their own storage folder, executor and tab maker."""
+    """Build the app. Tests pass their own storage folder, executor, tab maker and model."""
     storage = storage_dir or Path(tempfile.gettempdir()) / "fretly-jobs"
     jobs = JobStore()
     state: dict[str, Executor] = {}
+    model: dict[str, PredictFn] = {}  # loaded once, used only on the worker thread
+    # Finished results by the upload's SHA-256. Settings are fixed for now (4.3
+    # adds them); they'll have to be part of the key then.
+    results: dict[str, dict[str, Any]] = {}
+    results_lock = threading.Lock()
+
+    def predictor() -> PredictFn:
+        """The loaded model, loading it if needed. A failed load is tried again by the next job."""
+        if "predict" not in model:
+            model["predict"] = load_predict()
+        return model["predict"]
+
+    def warm_up() -> None:
+        try:
+            predictor()
+        except PipelineError as exc:  # the jobs will report it
+            log.warning("model not loaded at start-up: %s", exc.message)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         storage.mkdir(parents=True, exist_ok=True)
         # One worker: the model is heavy, and jobs run in the order they came in.
         state["executor"] = executor or ThreadPoolExecutor(max_workers=1, thread_name_prefix="fretly-job")
+        state["executor"].submit(warm_up)  # first in the queue, so jobs wait for it rather than loading it again
         yield
         state["executor"].shutdown(wait=False, cancel_futures=True)
 
@@ -75,9 +101,10 @@ def create_app(
         fields = ", ".join(".".join(str(p) for p in e["loc"] if p != "body") for e in exc.errors())
         return _error(422, "invalid_request", f"Missing or invalid: {fields}." if fields else "Invalid request.")
 
-    def run_job(job_id: str, audio: Path) -> None:
+    def run_job(job_id: str, audio: Path, digest: str) -> None:
         try:
-            result = tab_maker(audio, audio.parent, lambda stage: jobs.update(job_id, status=stage))
+            result = tab_maker(audio, audio.parent, lambda stage: jobs.update(job_id, status=stage),
+                               predict_fn=predictor())
         except PipelineError as exc:
             jobs.update(job_id, status=JobStatus.FAILED, error=JobError(exc.code, exc.message))
         except Exception:  # anything unexpected: log it here, show the user only a generic message
@@ -85,6 +112,8 @@ def create_app(
             jobs.update(job_id, status=JobStatus.FAILED,
                         error=JobError("internal_error", "Something went wrong while making the tab."))
         else:
+            with results_lock:
+                results[digest] = result
             jobs.update(job_id, status=JobStatus.COMPLETED, result=result)
 
     def get_job(job_id: str) -> Job:
@@ -103,10 +132,12 @@ def create_app(
         folder = storage / job_id
         folder.mkdir(parents=True)
         audio = folder / f"input{suffix}"  # the client's file name never becomes a path
+        sha256 = hashlib.sha256()
         try:
             size = 0
             with audio.open("wb") as out:
                 while chunk := file.file.read(UPLOAD_CHUNK_BYTES):
+                    sha256.update(chunk)
                     size += len(chunk)
                     if size > max_upload_bytes:
                         raise ApiError(413, "file_too_large",
@@ -120,8 +151,15 @@ def create_app(
             shutil.rmtree(folder, ignore_errors=True)
             raise
         audio_info = {"duration_s": round(info.duration_s, 3), "format": info.format}
-        job = jobs.add(Job(job_id, Path(file.filename or "").name, audio_info))
-        state["executor"].submit(run_job, job_id, audio)
+        digest = sha256.hexdigest()
+        with results_lock:
+            cached = results.get(digest)
+        job = Job(job_id, Path(file.filename or "").name, audio_info)
+        if cached is not None:
+            shutil.rmtree(folder, ignore_errors=True)  # the earlier job's files already cover it
+            return jobs.add(replace(job, status=JobStatus.COMPLETED, result=cached, cached=True)).to_dict()
+        jobs.add(job)
+        state["executor"].submit(run_job, job_id, audio, digest)
         return job.to_dict()
 
     @app.get("/api/transcriptions/{job_id}")

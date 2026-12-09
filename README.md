@@ -568,10 +568,15 @@ completed, or failed. Errors always look like
 a generic message and are logged on the server. The tab is the same as
 `make_tab.py` with its defaults.
 
-For now jobs are kept in memory (lost on restart) and run one at a time on a
-background thread; files go to a `fretly-jobs` folder in the system temp
-folder and aren't cleaned up. The model is still loaded for every job, and
-max fret, style and chords can't be set yet. These are the next milestones.
+The worker loads the model once, when the server starts (decision 008), so a
+job takes well under a second for a 5-30 s clip after the first one (about
+2 s). Uploading the same file again returns the earlier result at once
+(`"cached": true`).
+
+For now jobs and cached results are kept in memory (lost on restart) and run
+one at a time on a background thread; files go to a `fretly-jobs` folder in
+the system temp folder and aren't cleaned up. Max fret, style and chords
+can't be set yet. These are the next milestones.
 
 ## Benchmarking
 

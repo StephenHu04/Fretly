@@ -5,7 +5,7 @@ returns a job ID at once; a worker makes the tab; the client asks for status
 and the result; failures give safe, useful messages.
 
 **Status:** started 2026-12-07, while milestone 3.9 (chords) waits for chord
-recordings. 4.1 in progress.
+recordings. 4.1 done 2026-12-07; 4.2 done 2026-12-09; next is 4.3.
 
 **Approach.** Start with the simplest setup that works on one machine, as the
 spec asks: FastAPI, a background thread, jobs in memory and files on local
@@ -15,7 +15,7 @@ command line and the API always give the same tab.
 
 ## Milestones
 
-### 4.1 Local API (in progress)
+### 4.1 Local API ✅
 - FastAPI app in `backend/app/`.
 - `POST /api/transcriptions`: upload one audio file. Its type, size and
   whether it decodes are checked before the job is created (400 with a code
@@ -33,10 +33,17 @@ command line and the API always give the same tab.
   invented percentages.
 - Tests run with the fake model, so CI still needs no TensorFlow.
 
-### 4.2 Speed
-- Load the model once per worker, not once per job (decision 008).
-- Reuse results for identical uploads (SHA-256 of audio + settings; the
-  transcription cache from `pipeline/run.py` is the starting point).
+### 4.2 Speed ✅
+- The worker loads the model once, when the server starts
+  (`pipeline.transcribe.load_model_predict`, decision 008). A failed load
+  fails the jobs with `model_unavailable` and is tried again by the next job.
+- An upload with the same bytes (SHA-256) as an earlier finished job gets that
+  result at once, marked `cached`; failed jobs aren't reused. Kept in memory
+  for now; settings join the key in 4.3.
+- Measured on the dev laptop with the real model, upload to finished:
+  `no_chord1` (5.6 s) 12 s before, 2.0 s now (the first job after start-up
+  still pays about 1.5 s of TensorFlow warm-up); `no_chord4` (13.7 s) 0.34 s;
+  `chords_1` (30 s) 0.50 s; a repeated upload 0.08 s.
 
 ### 4.3 Settings per job
 - Max fret (the player's guitar has 19), style, chords, sound profile.

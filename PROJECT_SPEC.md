@@ -461,9 +461,9 @@ Tasks:
 - [ ] Add PostgreSQL persistence when job metadata needs to survive restarts.
 - [ ] Add local object storage or a clear storage abstraction.
 - [x] Add progress delivery through SSE, WebSockets, or polling. (Polling for now.)
-- [ ] Load the model once per worker process, not once per job (if the
+- [x] Load the model once per worker process, not once per job (if the
       Phase 2 benchmark shows cold start dominates).
-- [ ] Cache results by content hash (SHA-256 of audio + settings) so
+- [x] Cache results by content hash (SHA-256 of audio + settings) so
       identical uploads skip inference.
 - [ ] Load test (e.g. Locust): throughput and queue latency vs concurrency.
 

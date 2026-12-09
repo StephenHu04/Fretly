@@ -11,7 +11,6 @@ from fastapi.testclient import TestClient
 
 from app.jobs import JobStatus
 from app.main import create_app
-from pipeline import transcribe as transcribe_module
 from pipeline.errors import PipelineError
 from tests.conftest import WriteTone
 from tests.test_transcribe import FakePredict
@@ -27,7 +26,8 @@ class RunNow(Executor):
 
 
 def fake_tab(stages: list[JobStatus] | None = None, error: Exception | None = None) -> Callable[..., dict[str, Any]]:
-    def make(audio: Path, work_dir: Path, on_stage: Callable[[JobStatus], None]) -> dict[str, Any]:
+    def make(audio: Path, work_dir: Path, on_stage: Callable[[JobStatus], None], predict_fn: Any) -> dict[str, Any]:
+        assert isinstance(predict_fn, FakePredict)
         for stage in (JobStatus.PREPROCESSING, JobStatus.TRANSCRIBING):
             on_stage(stage)
             if stages is not None:
@@ -44,6 +44,7 @@ def client_for(tmp_path: Path) -> Iterator[Callable[..., TestClient]]:
 
     def make(**kwargs: Any) -> TestClient:
         kwargs.setdefault("executor", RunNow())
+        kwargs.setdefault("load_predict", FakePredict)
         client = TestClient(create_app(storage_dir=tmp_path / "jobs", **kwargs))
         clients.append(client.__enter__())
         return client
@@ -81,7 +82,7 @@ def test_the_upload_returns_before_the_job_finishes(
 ) -> None:
     release = __import__("threading").Event()
 
-    def slow(audio: Path, work_dir: Path, on_stage: Callable[[JobStatus], None]) -> dict[str, Any]:
+    def slow(audio: Path, work_dir: Path, on_stage: Callable[[JobStatus], None], predict_fn: Any) -> dict[str, Any]:
         on_stage(JobStatus.TRANSCRIBING)
         release.wait(5)
         return {"tab": ""}
@@ -160,16 +161,81 @@ def test_missing_file_and_unknown_jobs(client_for: Callable[..., TestClient]) ->
 
 
 @pytest.mark.ffmpeg
-def test_end_to_end_with_the_fake_model(
-    client_for: Callable[..., TestClient], write_tone: WriteTone, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_end_to_end_with_the_fake_model(client_for: Callable[..., TestClient], write_tone: WriteTone) -> None:
     from pipeline.audio_validation import ffprobe_available
 
     if not ffprobe_available():
         pytest.skip("ffmpeg not on PATH")
-    monkeypatch.setattr(transcribe_module, "_load_predict", lambda: FakePredict())
-    client = client_for()  # the real tab maker
+    client = client_for()  # the real tab maker, with the fake model
     job_id = upload(client, write_tone(name="clip.wav")).json()["id"]
     result = client.get(f"/api/transcriptions/{job_id}/result").json()
     assert [(n["pitch"], n["string"], n["fret"]) for n in result["notes"]] == [(64, 1, 0), (67, 1, 3)]
     assert result["tab"].splitlines()[0].startswith("e|") and result["detected"] == 2
+
+
+def test_the_model_is_loaded_once_at_start_up_and_reused(
+    client_for: Callable[..., TestClient], write_tone: WriteTone
+) -> None:
+    loads: list[FakePredict] = []
+
+    def load() -> FakePredict:
+        loads.append(FakePredict())
+        return loads[-1]
+
+    seen: list[Any] = []
+
+    def make(audio: Path, work_dir: Path, on_stage: Callable[[JobStatus], None], predict_fn: Any) -> dict[str, Any]:
+        seen.append(predict_fn)
+        return {"tab": ""}
+
+    client = client_for(tab_maker=make, load_predict=load)
+    assert len(loads) == 1  # loaded when the server started, before any upload
+    upload(client, write_tone(name="a.wav"))
+    upload(client, write_tone(name="b.wav", duration_s=1.5))
+    assert len(loads) == 1 and seen == [loads[0], loads[0]]
+
+
+def test_a_model_that_fails_to_load_fails_the_jobs_and_is_tried_again(
+    client_for: Callable[..., TestClient], write_tone: WriteTone
+) -> None:
+    attempts: list[int] = []
+
+    def broken() -> FakePredict:
+        attempts.append(1)
+        raise PipelineError("model_unavailable", "The transcription model could not be loaded.")
+
+    client = client_for(tab_maker=fake_tab(), load_predict=broken)
+    job = client.get(f"/api/transcriptions/{upload(client, write_tone()).json()['id']}").json()
+    assert job["status"] == "failed" and job["error"]["code"] == "model_unavailable"
+    assert len(attempts) == 2  # once at start-up, once for the job
+
+
+def test_an_identical_upload_reuses_the_finished_result(
+    client_for: Callable[..., TestClient], write_tone: WriteTone, tmp_path: Path
+) -> None:
+    calls: list[Path] = []
+
+    def make(audio: Path, work_dir: Path, on_stage: Callable[[JobStatus], None], predict_fn: Any) -> dict[str, Any]:
+        calls.append(audio)
+        return {"tab": f"tab {len(calls)}"}
+
+    client = client_for(tab_maker=make)
+    clip = write_tone(name="clip.wav")
+    first = upload(client, clip).json()
+    again = upload(client, clip, "renamed.wav").json()
+    assert len(calls) == 1 and not first["cached"]
+    assert again["status"] == "completed" and again["cached"] and again["id"] != first["id"]
+    assert again["filename"] == "renamed.wav"
+    assert client.get(f"/api/transcriptions/{again['id']}/result").json()["tab"] == "tab 1"
+    assert not (tmp_path / "jobs" / again["id"]).exists()
+
+    upload(client, write_tone(name="other.wav", duration_s=1.5))  # different audio runs again
+    assert len(calls) == 2
+
+
+def test_failed_jobs_are_not_reused(client_for: Callable[..., TestClient], write_tone: WriteTone) -> None:
+    client = client_for(tab_maker=fake_tab(error=PipelineError("inference_failed", "Transcription failed.")))
+    clip = write_tone()
+    upload(client, clip)
+    second = client.get(f"/api/transcriptions/{upload(client, clip).json()['id']}").json()
+    assert second["status"] == "failed" and not second["cached"]  # ran again, and failed again

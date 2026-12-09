@@ -13,6 +13,7 @@ The call matches ``basic_pitch.inference.predict`` in basic-pitch 0.4.0:
 from __future__ import annotations
 
 import contextlib
+import functools
 import io
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
@@ -65,6 +66,23 @@ def _load_predict() -> PredictFn:
             "Basic Pitch is not installed; see README for setup.",
         ) from exc
     return predict
+
+
+def load_model_predict() -> PredictFn:
+    """``predict`` with the model already loaded, for long-lived workers (decision 008).
+
+    ``predict`` on its own builds the model on every call (about 1.3 s each);
+    calls through the returned function reuse one model. Use it from one
+    thread at a time.
+    """
+    predict = _load_predict()
+    try:
+        from basic_pitch.inference import ICASSP_2022_MODEL_PATH, Model
+
+        model = Model(ICASSP_2022_MODEL_PATH)
+    except Exception as exc:  # model backends raise a wide variety of types
+        raise TranscriptionError("model_unavailable", "The transcription model could not be loaded.") from exc
+    return functools.partial(predict, model_or_model_path=model)
 
 
 def transcribe(

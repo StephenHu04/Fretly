@@ -48,6 +48,7 @@ class Job:
     updated_at: datetime = field(default_factory=_now)
     error: JobError | None = None
     result: dict[str, Any] | None = None
+    cached: bool = False  # answered from an earlier identical upload, without running the model
 
     def to_dict(self) -> dict[str, Any]:
         """The job as the API shows it (the result has its own endpoint)."""
@@ -58,6 +59,7 @@ class Job:
             "audio": self.audio,
             "created_at": self.created_at.isoformat(),
             "updated_at": self.updated_at.isoformat(),
+            "cached": self.cached,
             "error": None if self.error is None else {"code": self.error.code, "message": self.error.message},
         }
 

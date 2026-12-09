@@ -137,7 +137,7 @@ into queue workers later should be mostly a wiring change.
 
 ## 008 — Keep the model loaded in each worker process
 
-**Date:** 2026-11-14 · **Status:** Accepted (implemented in Phase 4)
+**Date:** 2026-11-14 · **Status:** Accepted (implemented 2026-12-09, milestone 4.2)
 
 **Context.** `basic_pitch.inference.predict()` builds a new `Model` on every
 call unless it's passed one that's already loaded, and `transcribe()` currently

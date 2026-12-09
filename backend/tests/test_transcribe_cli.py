@@ -106,3 +106,16 @@ def test_real_basic_pitch_detects_sequence(tmp_path: Path) -> None:
     result = transcribe(wav, tmp_path / "seq.mid")
     detected = {n.pitch for n in result.notes}
     assert set(pitches) <= detected
+
+
+@pytest.mark.model
+@pytest.mark.skipif(importlib.util.find_spec("basic_pitch") is None, reason="basic-pitch not installed")
+def test_a_kept_loaded_model_gives_the_same_notes(write_tone: WriteTone, tmp_path: Path) -> None:
+    """``load_model_predict`` (decision 008) must not change what the model hears."""
+    from pipeline.transcribe import load_model_predict, transcribe
+
+    audio = write_tone(name="a3.wav", duration_s=1.5)
+    predict = load_model_predict()
+    fresh = transcribe(audio, tmp_path / "fresh.mid")
+    kept = [transcribe(audio, tmp_path / f"kept{i}.mid", predict_fn=predict) for i in range(2)]
+    assert fresh.notes and all(k.notes == fresh.notes for k in kept)
