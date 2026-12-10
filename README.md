@@ -26,7 +26,8 @@ An end-to-end audio-to-tablature transcription engine combining polyphonic pitch
   wait for chord recordings.
 - Phase 4 (API and background jobs): started 2026-12-07 alongside 3.9. A
   [local API](#api) takes an upload and makes the tab in a background job
-  (see the [plan](docs/phase-4-plan.md)).
+  (see the [plan](docs/phase-4-plan.md)). It isn't deployed yet; AWS is
+  planned for the backend ([decision 030](docs/decisions.md)).
 
 ## Setup
 

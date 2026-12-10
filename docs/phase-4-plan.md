@@ -11,7 +11,8 @@ recordings. 4.1 done 2026-12-07; 4.2 done 2026-12-09; 4.3 done
 **Approach.** Start with the simplest setup that works on one machine, as the
 spec asks: FastAPI, a background thread, jobs in memory and files on local
 disk. Redis, a task queue and PostgreSQL come in only when a milestone needs
-them. The API calls the same pipeline as `scripts/make_tab.py`, so the
+them. The backend will be deployed on AWS in Phase 6 (decision 030), so
+storage is designed with that in mind. The API calls the same pipeline as `scripts/make_tab.py`, so the
 command line and the API always give the same tab.
 
 ## Milestones
@@ -56,8 +57,9 @@ command line and the API always give the same tab.
   chords yet.
 
 ### 4.4 Persistence and storage
-- Jobs survive a restart (a database once that's needed).
-- A storage layer for uploads and outputs; `DELETE /api/transcriptions/{id}`.
+- Jobs survive a restart (proposed: SQLite, decision 030).
+- A storage layer for uploads and outputs: local disk now, S3 later.
+- Old uploads and outputs are cleaned up; `DELETE /api/transcriptions/{id}`.
 - `PATCH /api/transcriptions/{id}/tab` for the editor's corrections (Phase 5).
 
 ### 4.5 Scale, only if needed
@@ -65,4 +67,4 @@ command line and the API always give the same tab.
 - A load test (e.g. Locust): throughput and queue time against concurrency.
 
 ## Not in Phase 4
-- Accounts, payments, the frontend (Phase 5), deployment (Phase 6).
+- Accounts, payments, the frontend (Phase 5), deployment to AWS (Phase 6).
