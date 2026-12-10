@@ -5,7 +5,8 @@ returns a job ID at once; a worker makes the tab; the client asks for status
 and the result; failures give safe, useful messages.
 
 **Status:** started 2026-12-07, while milestone 3.9 (chords) waits for chord
-recordings. 4.1 done 2026-12-07; 4.2 done 2026-12-09; next is 4.3.
+recordings. 4.1 done 2026-12-07; 4.2 done 2026-12-09; 4.3 done
+2026-12-10 except the sound profile.
 
 **Approach.** Start with the simplest setup that works on one machine, as the
 spec asks: FastAPI, a background thread, jobs in memory and files on local
@@ -39,14 +40,20 @@ command line and the API always give the same tab.
   fails the jobs with `model_unavailable` and is tried again by the next job.
 - An upload with the same bytes (SHA-256) as an earlier finished job gets that
   result at once, marked `cached`; failed jobs aren't reused. Kept in memory
-  for now; settings join the key in 4.3.
+  for now; since 4.3 the settings are part of the key.
 - Measured on the dev laptop with the real model, upload to finished:
   `no_chord1` (5.6 s) 12 s before, 2.0 s now (the first job after start-up
   still pays about 1.5 s of TensorFlow warm-up); `no_chord4` (13.7 s) 0.34 s;
   `chords_1` (30 s) 0.50 s; a repeated upload 0.08 s.
 
-### 4.3 Settings per job
-- Max fret (the player's guitar has 19), style, chords, sound profile.
+### 4.3 Settings per job (in progress)
+- ✅ `max_fret`, `style` and `chords` as form fields on the upload, checked
+  before a job is made (`app/settings.py`). Checked against `make_tab.py` with
+  the real model: identical tabs on three clips with five settings each.
+- To do: the sound profile. It's the biggest gain in accuracy (46% to 78% on
+  the second blind test, decision 027), but it would come from the client, so
+  its contents need checking before they're used. It also doesn't work with
+  chords yet.
 
 ### 4.4 Persistence and storage
 - Jobs survive a restart (a database once that's needed).

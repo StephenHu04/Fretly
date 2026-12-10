@@ -556,9 +556,14 @@ uvicorn app.main:app --reload      # http://localhost:8000/docs lists the endpoi
 
 ```bash
 curl -F "file=@../samples/audio_clips/no_chord1.m4a" localhost:8000/api/transcriptions
+curl -F "file=@clip.m4a" -F max_fret=19 -F style=lead -F chords=true localhost:8000/api/transcriptions
 curl localhost:8000/api/transcriptions/<id>/status
 curl localhost:8000/api/transcriptions/<id>/result
 ```
+
+Optional form fields: `max_fret` (1-24, default 24), `style` (`balanced`,
+`open` or `lead`) and `chords` (`true` or `false`), as in `make_tab.py`. The job
+shows the settings it used; an invalid one gets a 422 that names it.
 
 The upload is checked (type, size, whether it decodes, length) before a job is
 made, so a bad file is refused straight away. A job goes pending →
@@ -566,17 +571,17 @@ preprocessing → transcribing → post-processing → optimizing the tab →
 completed, or failed. Errors always look like
 `{"error": {"code": "...", "message": "..."}}`; unexpected failures show only
 a generic message and are logged on the server. The tab is the same as
-`make_tab.py` with its defaults.
+`make_tab.py` with the same settings.
 
 The worker loads the model once, when the server starts (decision 008), so a
 job takes well under a second for a 5-30 s clip after the first one (about
-2 s). Uploading the same file again returns the earlier result at once
+2 s). Uploading the same file again with the same settings returns the earlier result at once
 (`"cached": true`).
 
 For now jobs and cached results are kept in memory (lost on restart) and run
 one at a time on a background thread; files go to a `fretly-jobs` folder in
-the system temp folder and aren't cleaned up. Max fret, style and chords
-can't be set yet. These are the next milestones.
+the system temp folder and aren't cleaned up. The sound profile can't be used
+through the API yet.
 
 ## Benchmarking
 
@@ -654,6 +659,7 @@ ruff check .        # add --fix to apply safe fixes
 backend/
   app/main.py                    HTTP API: upload, job status, result
   app/jobs.py                    job stages and the in-memory job store
+  app/settings.py                what a client can choose for one job
   app/service.py                 the pipeline as one call that reports its stages
   pipeline/errors.py             PipelineError base (stable code + user-safe message)
   pipeline/audio_validation.py   audio inspection and validation

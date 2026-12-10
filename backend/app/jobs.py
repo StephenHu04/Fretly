@@ -13,6 +13,8 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
 
+from app.settings import TabSettings
+
 
 class JobStatus(StrEnum):
     PENDING = "pending"
@@ -43,6 +45,7 @@ class Job:
     id: str
     filename: str
     audio: dict[str, Any]
+    settings: TabSettings = TabSettings()
     status: JobStatus = JobStatus.PENDING
     created_at: datetime = field(default_factory=_now)
     updated_at: datetime = field(default_factory=_now)
@@ -57,6 +60,7 @@ class Job:
             "status": self.status.value,
             "filename": self.filename,
             "audio": self.audio,
+            "settings": self.settings.to_dict(),
             "created_at": self.created_at.isoformat(),
             "updated_at": self.updated_at.isoformat(),
             "cached": self.cached,

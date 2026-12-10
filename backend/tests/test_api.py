@@ -11,7 +11,9 @@ from fastapi.testclient import TestClient
 
 from app.jobs import JobStatus
 from app.main import create_app
+from app.settings import TabSettings
 from pipeline.errors import PipelineError
+from tab.optimizer import STYLES
 from tests.conftest import WriteTone
 from tests.test_transcribe import FakePredict
 
@@ -26,7 +28,7 @@ class RunNow(Executor):
 
 
 def fake_tab(stages: list[JobStatus] | None = None, error: Exception | None = None) -> Callable[..., dict[str, Any]]:
-    def make(audio: Path, work_dir: Path, on_stage: Callable[[JobStatus], None], predict_fn: Any) -> dict[str, Any]:
+    def make(audio: Path, work_dir: Path, on_stage: Callable[[JobStatus], None], predict_fn: Any, **_: Any) -> dict[str, Any]:
         assert isinstance(predict_fn, FakePredict)
         for stage in (JobStatus.PREPROCESSING, JobStatus.TRANSCRIBING):
             on_stage(stage)
@@ -54,9 +56,10 @@ def client_for(tmp_path: Path) -> Iterator[Callable[..., TestClient]]:
         client.__exit__(None, None, None)
 
 
-def upload(client: TestClient, path: Path, name: str | None = None) -> Any:
+def upload(client: TestClient, path: Path, name: str | None = None, **settings: Any) -> Any:
     with path.open("rb") as f:
-        return client.post("/api/transcriptions", files={"file": (name or path.name, f, "application/octet-stream")})
+        return client.post("/api/transcriptions", data=settings,
+                           files={"file": (name or path.name, f, "application/octet-stream")})
 
 
 def test_upload_creates_a_job_and_the_result_can_be_fetched(
@@ -82,7 +85,7 @@ def test_the_upload_returns_before_the_job_finishes(
 ) -> None:
     release = __import__("threading").Event()
 
-    def slow(audio: Path, work_dir: Path, on_stage: Callable[[JobStatus], None], predict_fn: Any) -> dict[str, Any]:
+    def slow(audio: Path, work_dir: Path, on_stage: Callable[[JobStatus], None], predict_fn: Any, **_: Any) -> dict[str, Any]:
         on_stage(JobStatus.TRANSCRIBING)
         release.wait(5)
         return {"tab": ""}
@@ -184,7 +187,7 @@ def test_the_model_is_loaded_once_at_start_up_and_reused(
 
     seen: list[Any] = []
 
-    def make(audio: Path, work_dir: Path, on_stage: Callable[[JobStatus], None], predict_fn: Any) -> dict[str, Any]:
+    def make(audio: Path, work_dir: Path, on_stage: Callable[[JobStatus], None], predict_fn: Any, **_: Any) -> dict[str, Any]:
         seen.append(predict_fn)
         return {"tab": ""}
 
@@ -215,7 +218,7 @@ def test_an_identical_upload_reuses_the_finished_result(
 ) -> None:
     calls: list[Path] = []
 
-    def make(audio: Path, work_dir: Path, on_stage: Callable[[JobStatus], None], predict_fn: Any) -> dict[str, Any]:
+    def make(audio: Path, work_dir: Path, on_stage: Callable[[JobStatus], None], predict_fn: Any, **_: Any) -> dict[str, Any]:
         calls.append(audio)
         return {"tab": f"tab {len(calls)}"}
 
@@ -239,3 +242,71 @@ def test_failed_jobs_are_not_reused(client_for: Callable[..., TestClient], write
     upload(client, clip)
     second = client.get(f"/api/transcriptions/{upload(client, clip).json()['id']}").json()
     assert second["status"] == "failed" and not second["cached"]  # ran again, and failed again
+
+
+def test_settings_reach_the_tab_maker_and_show_on_the_job(
+    client_for: Callable[..., TestClient], write_tone: WriteTone
+) -> None:
+    seen: list[TabSettings] = []
+
+    def make(*_: Any, settings: TabSettings, **__: Any) -> dict[str, Any]:
+        seen.append(settings)
+        return {"tab": ""}
+
+    client = client_for(tab_maker=make)
+    plain = upload(client, write_tone()).json()
+    assert plain["settings"] == {"max_fret": 24, "style": "balanced", "chords": False}
+    chosen = upload(client, write_tone(), max_fret=19, style="lead", chords="true").json()
+    assert chosen["settings"] == {"max_fret": 19, "style": "lead", "chords": True}
+    assert seen == [TabSettings(), TabSettings(19, "lead", True)]
+
+
+@pytest.mark.parametrize("bad", [{"max_fret": 0}, {"max_fret": 25}, {"max_fret": "x"}, {"style": "jazz"}, {"chords": "maybe"}])
+def test_bad_settings_are_refused_by_name(
+    client_for: Callable[..., TestClient], write_tone: WriteTone, tmp_path: Path, bad: dict[str, Any]
+) -> None:
+    response = upload(client_for(tab_maker=fake_tab()), write_tone(), **bad)
+    assert response.status_code == 422 and response.json()["error"]["code"] == "invalid_request"
+    assert next(iter(bad)) in response.json()["error"]["message"]
+    assert not any((tmp_path / "jobs").iterdir())
+
+
+def test_every_optimizer_style_is_accepted(client_for: Callable[..., TestClient], write_tone: WriteTone) -> None:
+    client = client_for(tab_maker=fake_tab())
+    assert [upload(client, write_tone(), style=s).status_code for s in STYLES] == [202] * len(STYLES)
+
+
+def test_the_same_file_with_other_settings_runs_again(
+    client_for: Callable[..., TestClient], write_tone: WriteTone
+) -> None:
+    client = client_for(tab_maker=fake_tab())
+    clip = write_tone()
+    cached = [upload(client, clip, **s).json()["cached"] for s in ({}, {"max_fret": 19}, {"max_fret": 19}, {})]
+    assert cached == [False, False, True, True]
+
+
+@pytest.mark.parametrize("kwargs", [{"max_fret": 0}, {"max_fret": 25}, {"style": "jazz"}])
+def test_invalid_tab_settings_are_rejected(kwargs: dict[str, Any]) -> None:
+    with pytest.raises(ValueError):
+        TabSettings(**kwargs)
+
+
+@pytest.mark.ffmpeg
+def test_settings_change_the_tab(client_for: Callable[..., TestClient], write_tone: WriteTone) -> None:
+    from pipeline.audio_validation import ffprobe_available
+
+    if not ffprobe_available():
+        pytest.skip("ffmpeg not on PATH")
+    # E4 and G4 together, and a D#6 (high e string, fret 23).
+    events = [(0.0, 0.4, 64, 0.8, None), (0.0, 0.4, 67, 0.5, None), (0.5, 0.9, 87, 0.8, None)]
+    client = client_for(load_predict=lambda: FakePredict(events))
+    clip = write_tone()
+
+    def result(**settings: Any) -> dict[str, Any]:
+        job_id = upload(client, clip, **settings).json()["id"]
+        return client.get(f"/api/transcriptions/{job_id}/result").json()
+
+    assert [n["pitch"] for n in result()["notes"]] == [64, 87]  # the quieter note together with E4 is filtered
+    assert [n["pitch"] for n in result(chords="true")["notes"]] == [64, 67, 87]
+    short = result(max_fret=19)
+    assert [n["pitch"] for n in short["notes"]] == [64] and [n["pitch"] for n in short["unplayable"]] == [87]
