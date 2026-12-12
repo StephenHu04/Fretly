@@ -512,7 +512,8 @@ Tasks:
 - [ ] Add tests for invalid files and failed jobs.
 - [ ] Improve logging and observability.
 - [ ] Document architecture and tradeoffs.
-- [ ] Deploy the frontend and backend.
+- [ ] Deploy the frontend and backend. (Backend on AWS,
+      [decision 030](docs/decisions.md); frontend host undecided.)
 - [ ] Record a short demonstration and add a GIF to the top of the README.
 - [ ] Document limitations honestly.
 - [ ] Evaluate on GuitarSet (real guitar audio with string/fret annotations;

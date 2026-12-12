@@ -865,3 +865,34 @@ chord mode are mostly noise between chords, overtones inside strums and the
 split-up strums themselves (30 ms window, decision 026). Chord scoring that
 matches notes strum by strum is still needed.
 
+---
+
+## 030 — Deploy the backend on AWS
+
+**Date:** 2026-12-10 · **Status:** AWS accepted; the services below are proposed
+
+**Context.** The spec leaves hosting open. The backend keeps the model loaded
+(decision 008) and runs jobs on a background thread, so it needs a server that
+stays on. Memory peaked at about 0.7 GB, and a cold start took about 11 s, both
+on the dev laptop.
+
+**Decision.** The backend will run on AWS, in Phase 6. Proposed setup:
+
+| Part | Proposal | Change it when |
+|---|---|---|
+| Server | One small EC2 instance (2 GB of memory or more) running Docker | One server can't keep up |
+| Audio files | S3 | - |
+| Jobs and results | SQLite on the server's disk | More than one server: RDS PostgreSQL |
+| Job queue | The background thread we have | More than one worker: Redis with RQ or Celery |
+
+Lambda isn't a good fit: it would often pay the cold start, and it has no
+long-lived background thread. Where the frontend runs is still undecided.
+
+**Consequences.**
+- Milestone 4.4 puts files behind one storage interface: local disk now, S3
+  later. Decision 007 still holds: no AWS resources until they're needed.
+- `requirements.lock` was made on Windows and lists `tensorflow-intel`, which
+  is Windows-only, so a Linux container needs its own lock file.
+- Before it's public it needs HTTPS, limits on uploads, automatic file cleanup
+  and a billing alert. Anyone who can reach the API can use it today.
+- Prices and memory use on AWS haven't been checked.
