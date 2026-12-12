@@ -35,10 +35,10 @@ from pipeline.errors import PipelineError
 from pipeline.midi_parser import NoteEvent, midi_to_note_name
 from pipeline.run import preprocessed_path, transcribe_file
 from tab import cli
-from tab.assign import assign_lowest_fret
+from tab.assign import Assigner, assign_lowest_fret
 from tab.cleanup import clean_notes
 from tab.evaluation import exact_in_tab, parse_reference_chords, position_agreement, score_detection
-from tab.fretboard import Fretboard
+from tab.fretboard import Fretboard, Position
 from tab.optimizer import STYLES, OptimizerSettings, assign_optimized
 from tab.string_model import Profile, read_samples
 
@@ -101,7 +101,7 @@ def evaluate_clip(
     assigners = (("optimized", optimized), ("baseline", assign_lowest_fret))
 
 
-    def placed(assign: Any) -> list[Any]:
+    def placed(assign: Assigner) -> list[Position]:
         """Each reference note's assigned position, in reference order (a chord's notes may come back reordered)."""
         by_note = {id(t.note): t.position for t in assign(ref_notes, fretboard).notes}
         return [by_note[id(n)] for n in ref_notes]

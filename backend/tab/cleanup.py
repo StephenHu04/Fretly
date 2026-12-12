@@ -30,6 +30,14 @@ from tab.string_model import SAMPLE_RATE
 
 OCTAVE = 12
 
+# ``clean_notes`` keywords of the filters that assume misheard audio, so they're
+# off for MIDI, whose notes are written...
+AUDIO_ONLY_FILTERS = frozenset({"shared_onsets", "quiet_blips"})
+# ...and of those that assume one note at a time, so they're off for chords:
+# chords have real octaves, real quiet low notes under louder ones, and notes
+# that start together.
+SINGLE_NOTE_FILTERS = frozenset({"octave_ghosts", "low_thumps", "shared_onsets", "quiet_blips"})
+
 
 @dataclass(frozen=True)
 class GhostFilterSettings:

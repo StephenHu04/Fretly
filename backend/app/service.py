@@ -15,8 +15,7 @@ from app.settings import TabSettings
 from pipeline.preprocess import preprocess_audio
 from pipeline.run import preprocessed_path
 from pipeline.transcribe import PredictFn, transcribe
-from tab.cleanup import clean_notes
-from tab.cli import SINGLE_NOTE_FILTERS
+from tab.cleanup import SINGLE_NOTE_FILTERS, clean_notes
 from tab.fretboard import Fretboard
 from tab.metrics import measure
 from tab.optimizer import STYLES, assign_optimized
@@ -54,9 +53,7 @@ def make_tab(
     assignment = assign_optimized(cleanup.kept, fretboard, STYLES[settings.style], chords=settings.chords)
     return {
         "tab": render_tab(assignment, fretboard),
-        "notes": [
-            {**t.note.to_dict(), "string": t.position.string, "fret": t.position.fret} for t in assignment.notes
-        ],
+        "notes": assignment.notes_to_dicts(),
         "unplayable": [n.to_dict() for n in assignment.unplayable],
         "removed": {reason: len(notes) for reason, notes in cleanup.removed.items()},
         "detected": len(transcription.notes),

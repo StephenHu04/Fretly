@@ -9,6 +9,7 @@ import argparse
 from pathlib import Path
 
 from pipeline.audio_validation import SUPPORTED_EXTENSIONS
+from tab.cleanup import AUDIO_ONLY_FILTERS, SINGLE_NOTE_FILTERS
 from tab.fretboard import DEFAULT_MAX_FRET, Fretboard
 from tab.string_model import Profile
 
@@ -20,10 +21,6 @@ FILTERS = {
     "shared_onsets": ("--no-onset-filter", "shared-onset (audio only)"),
     "quiet_blips": ("--no-blip-filter", "quiet-blip (audio only)"),
 }
-AUDIO_ONLY_FILTERS = frozenset({"shared_onsets", "quiet_blips"})
-# Filters that assume one note at a time. Chords have real octaves, real quiet
-# low notes under louder ones, and notes that start together.
-SINGLE_NOTE_FILTERS = frozenset({"octave_ghosts", "low_thumps", "shared_onsets", "quiet_blips"})
 
 
 def add_max_fret(parser: argparse.ArgumentParser) -> None:

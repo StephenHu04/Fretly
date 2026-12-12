@@ -58,7 +58,7 @@ def test_default_settings_bound_to_guitar_range(write_tone: WriteTone, tmp_path:
     assert fake.kwargs["minimum_frequency"] == GUITAR_MIN_HZ
     assert fake.kwargs["maximum_frequency"] == GUITAR_MAX_HZ
     # E2 and E6 (fret 24, high E) must sit inside the bounds.
-    assert GUITAR_MIN_HZ < 82.41 and 1318.51 < GUITAR_MAX_HZ
+    assert GUITAR_MIN_HZ < 82.41 and GUITAR_MAX_HZ > 1318.51
 
 
 def test_custom_settings_passed_through(write_tone: WriteTone, tmp_path: Path) -> None:

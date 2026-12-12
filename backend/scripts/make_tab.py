@@ -71,13 +71,6 @@ def parse_pins(values: list[str], fretboard: Fretboard) -> dict[int, Position]:
     return pins
 
 
-def _notes_to_dict(assignment: Assignment) -> list[dict[str, object]]:
-    return [
-        {**t.note.to_dict(), "string": t.position.string, "fret": t.position.fret}
-        for t in assignment.notes
-    ]
-
-
 def _metrics_table(metrics: dict[str, PlayabilityMetrics]) -> str:
     names = list(metrics)
     lines = [f"{'':<22}" + "".join(f"{n:>12}" for n in names)]
@@ -191,7 +184,7 @@ def main(argv: list[str] | None = None) -> int:
             "results": {
                 m: {
                     "tab": tabs[m],
-                    "notes": _notes_to_dict(assignments[m]),
+                    "notes": assignments[m].notes_to_dicts(),
                     "unplayable": [n.to_dict() for n in assignments[m].unplayable],
                     "metrics": metrics[m].to_dict(),
                 }

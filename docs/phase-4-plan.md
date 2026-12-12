@@ -23,7 +23,7 @@ command line and the API always give the same tab.
   whether it decodes are checked before the job is created (400 with a code
   and message otherwise). Returns the job at once (202).
 - `GET /api/transcriptions/{id}`, `.../status`, `.../result`.
-- One background worker thread runs the jobs in order: validating →
+- One background worker thread runs the jobs in order: pending →
   preprocessing → transcribing → post-processing → optimizing the tab →
   completed, or failed from any stage.
 - Jobs are kept in memory; uploads and outputs go under a local folder.

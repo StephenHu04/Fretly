@@ -24,6 +24,10 @@ class Assignment:
     notes: list[TabNote]  # playable notes in time order
     unplayable: list[NoteEvent]  # outside the fretboard's range; never dropped silently
 
+    def notes_to_dicts(self) -> list[dict[str, object]]:
+        """The placed notes as JSON-ready dicts: the note plus its string and fret."""
+        return [{**t.note.to_dict(), "string": t.position.string, "fret": t.position.fret} for t in self.notes]
+
 
 Assigner = Callable[[Iterable[NoteEvent], Fretboard], Assignment]
 

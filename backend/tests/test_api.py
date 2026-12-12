@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import Executor, Future
@@ -83,7 +84,7 @@ def test_upload_creates_a_job_and_the_result_can_be_fetched(
 def test_the_upload_returns_before_the_job_finishes(
     client_for: Callable[..., TestClient], write_tone: WriteTone
 ) -> None:
-    release = __import__("threading").Event()
+    release = threading.Event()
 
     def slow(audio: Path, work_dir: Path, on_stage: Callable[[JobStatus], None], predict_fn: Any, **_: Any) -> dict[str, Any]:
         on_stage(JobStatus.TRANSCRIBING)
