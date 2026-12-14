@@ -9,7 +9,15 @@ from pipeline import transcribe as transcribe_module
 from pipeline.midi_parser import NoteEvent
 from scripts.evaluate import find_audio, find_references, main
 from tab.assign import Assignment, TabNote
-from tab.evaluation import exact_in_tab, match_pitches, parse_reference, position_agreement, score_detection
+from tab.evaluation import (
+    STRUM_WINDOW_S,
+    exact_in_tab,
+    match_notes,
+    match_pitches,
+    parse_reference,
+    position_agreement,
+    score_detection,
+)
 from tab.fretboard import Fretboard, Position
 from tests.conftest import WriteTone
 from tests.test_transcribe import FakePredict
@@ -150,3 +158,49 @@ def test_exact_in_tab_needs_the_right_note_and_position() -> None:
         TabNote(NoteEvent(0.7, 0.9, 52, 80), Position(4, 2)),  # extra note
     ]  # B3 missed
     assert exact_in_tab(reference, Assignment(tabbed, []), BOARD) == 1
+
+
+def at(*notes: tuple[float, int]) -> list[NoteEvent]:
+    return [NoteEvent(t, t + 0.3, p, 80) for t, p in notes]
+
+
+def test_single_notes_match_as_before() -> None:
+    detected = at((0.0, 64), (0.5, 70), (1.0, 63), (1.5, 59))
+    assert match_notes([64, 63, 59], detected) == match_pitches([64, 63, 59], [64, 70, 63, 59])
+    assert match_notes([64, 63, 59], detected, [1, 1, 1]) == [(0, 0), (1, 2), (2, 3)]
+
+
+def test_a_chords_notes_match_in_any_order_within_a_strum() -> None:
+    # Reference: G2 B2 D3 (low string first); heard as an up-strum, with noise between.
+    detected = at((1.0, 50), (1.1, 70), (1.2, 47), (1.3, 43), (2.0, 64))
+    pairs = match_notes([43, 47, 50, 64], detected, [3, 1])
+    assert pairs == [(0, 3), (1, 2), (2, 0), (3, 4)]
+    assert match_pitches([43, 47, 50, 64], [n.pitch for n in detected]) != pairs  # order alone finds fewer
+
+
+def test_chord_notes_too_late_for_the_strum_are_missed() -> None:
+    detected = at((1.0, 43), (1.0 + STRUM_WINDOW_S + 0.1, 47))
+    assert match_notes([43, 47], detected, [2]) == [(0, 0)]
+
+
+def test_chords_and_single_notes_stay_in_order() -> None:
+    # E4 then a chord containing E4: the chord can't take the earlier E4.
+    detected = at((0.0, 64), (1.0, 59), (1.05, 64))
+    assert match_notes([64, 59, 64], detected, [1, 2]) == [(0, 0), (1, 1), (2, 2)]
+    later = [*detected, *at((2.0, 64))]
+    assert match_notes([59, 64, 64], later, [2, 1]) == [(0, 1), (1, 2), (2, 3)]
+
+
+def test_chord_sizes_must_cover_the_reference() -> None:
+    with pytest.raises(ValueError, match="add up"):
+        match_notes([1, 2, 3], [], [2])
+
+
+def test_scores_use_chord_sizes() -> None:
+    detected = at((1.0, 50), (1.1, 47), (1.2, 43))
+    assert score_detection([43, 47, 50], detected).correct == 1
+    assert score_detection([43, 47, 50], detected, [3]).correct == 3
+    reference = [Position(6, 3), Position(5, 2), Position(4, 0)]
+    tabbed = Assignment([TabNote(n, p) for n, p in zip(detected, reversed(reference), strict=True)], [])
+    assert exact_in_tab(reference, tabbed, BOARD) == 1
+    assert exact_in_tab(reference, tabbed, BOARD, [3]) == 3

@@ -896,3 +896,37 @@ long-lived background thread. Where the frontend runs is still undecided.
 - Before it's public it needs HTTPS, limits on uploads, automatic file cleanup
   and a billing alert. Anyone who can reach the API can use it today.
 - Prices and memory use on AWS haven't been checked.
+
+---
+
+## 031 — Score chords strum by strum
+
+**Date:** 2026-12-13 · **Status:** Accepted
+
+**Context.** `evaluate.py` matched played and detected notes in strict time
+order (longest common subsequence of pitches). Inside a strum the order isn't
+fixed: an up-strum reverses it, and the model's onsets inside a strum are
+uneven. On `chords_1` this counted a heard note as missed and paired other
+reference notes with noise of the same pitch.
+
+**Decision.** The reference tab already says which notes form a chord (one
+`#` line per chord). `match_notes` keeps single notes and chords in order, but
+lets a chord's notes match detected notes in any order, within 0.75 s of the
+chord's first matched note. Single notes are matched exactly as before, by
+the same function. Chords are filled greedily, earliest note first, inside a
+dynamic programme over chords and detected notes. Used for detection and the
+in-tab score, in every mode.
+
+The window was chosen after looking at `chords_1`: 0.5 s was tried first, and
+cut short the slow G strum, whose first and last notes are 0.52 s apart. It
+only affects scoring, never the tabs.
+
+**Results.** All 8 single-note development clips score exactly as before, with
+and without the sound profile. `chords_1`: 21/21 heard (was 20). `mixed_1`:
+14/18 (was 13); its 4 missed notes are the ones a hand check of the audio
+didn't find either. In chord mode the lowest-fret baseline now shows 35/39 in
+the tab against the optimizer's 25/39.
+
+**Consequences.** Chord clips can now be scored without hand checks. A strum
+slower than 0.75 s, or chords closer together than that, could still be
+miscounted.

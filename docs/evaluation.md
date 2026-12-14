@@ -14,7 +14,7 @@ How the scores work, and how to rerun them, is in the
 | Hearing the notes, 8 single-note clips | 97% of played notes found, 91% of detected notes real | 2026-11-29 | [Real recordings](#observed-on-real-recordings) |
 | Fret choice on GuitarSet players nothing was tuned on | 52.4% of the player's positions (baseline 27.8%) | 2026-11-24 | [GuitarSet](#fret-choice-on-guitarset), decision 018 |
 | Chords on GuitarSet (players 00-03) | 83.6% of positions, never two notes on one string | 2026-12-03 | [GuitarSet](#fret-choice-on-guitarset), decision 028 |
-| First real chord clips (`chords_1`, `mixed_1`) | 38/39 positions given the right notes; 25/39 end to end | 2026-12-07 | [Chord recordings](#chord-recordings) |
+| First real chord clips (`chords_1`, `mixed_1`) | 35/39 notes heard; 38/39 positions given the right notes; 25/39 end to end, against 35/39 for the lowest-fret baseline | 2026-12-13 | [Chord recordings](#chord-recordings) |
 | API, upload to finished tab, model kept loaded | 0.3-0.5 s for 14-30 s clips | 2026-12-09 | [Speed](#speed) |
 
 ---
@@ -281,21 +281,30 @@ best of two (chosen by knowing the answer) matches 70%, and the best of three
 
 ## Chord recordings
 
-Two clips with reference tabs, measured 2026-12-07 with
-`python scripts/evaluate.py <clip>.tab.txt --chords`: `chords_1` (G, Cmaj7, a
-D shape and Em, each strummed once, slowly) and `mixed_1` (single notes and
-two-note chords).
+Two clips with reference tabs: `chords_1` (G, Cmaj7, a D shape and Em, each
+strummed once, slowly) and `mixed_1` (single notes and two-note chords).
+Measured 2026-12-13 with `python scripts/evaluate.py <clip>.tab.txt --chords`,
+which matches a chord's notes in any order within a strum (decision 031):
 
-| | Positions, given the right notes | In tab, end to end | Extra notes |
-|---|---|---|---|
-| Chord mode | 38/39 | 25/39 | 57 |
-| Chord mode with `--split-filter` | 38/39 | 25/39 | 41 |
+| | Heard | Extra notes | Positions, given the right notes | In tab: optimizer / baseline |
+|---|---|---|---|---|
+| Chord mode | 35/39 | 55 | 38/39 | 25/39 / 35/39 |
+| Chord mode with `--split-filter` | 35/39 | 38 | 38/39 | 25/39 / 35/39 |
 
-Given the right notes, chord mode places them almost exactly as played, so the
-losses come from hearing them. A strum takes 0.2-0.35 s across the strings,
-far more than the 30 ms window that groups a chord (decision 026), so strums
-come apart; and noise while changing chords becomes extra notes. Detection
-matches notes in time order, which can miscount notes inside a strum. Both
+- **Hearing:** every note of `chords_1` is heard. The 4 missed notes are in
+  `mixed_1`: E4, F#4 and E4 of the second run, and the B3 of the last chord,
+  which a hand check of the audio also didn't find.
+- **Positions:** given the right notes, chord mode places them almost exactly
+  as played.
+- **End to end the baseline wins.** These are open chords, where the lowest
+  fret is what's played, and the optimizer is pulled up the neck by the extra
+  notes and by strums that come apart: a strum takes up to 0.6 s across the
+  strings, far more than the 30 ms window that groups a chord (decision 026).
+- **Extra notes** are mostly noise while changing chords, overtones, and one
+  note heard as two (which `--split-filter` joins).
+
+Before decision 031 these clips were scored in strict time order, which
+miscounted notes inside a strum (2026-12-07: 33/39 heard, 57 extras). Both
 clips were strummed more slowly than the player normally does; new clips at
 normal speed come next (milestone 3.9).
 

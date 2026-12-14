@@ -83,11 +83,12 @@ def evaluate_clip(
     reference_chords = parse_reference_chords(reference.read_text(encoding="utf-8"), fretboard)
     positions = [p for chord in reference_chords for p in chord]
     pitches = [fretboard.pitch_at(p) for p in positions]
+    sizes = [len(chord) for chord in reference_chords]
 
     _, result, _ = transcribe_file(audio, out_dir, cache=cache)
     samples = read_samples(preprocessed_path(audio, out_dir)) if profile or filters["split_notes"] else None
     cleanup = clean_notes(result.notes, fretboard, **filters, samples=samples)
-    detection = score_detection(pitches, cleanup.kept)
+    detection = score_detection(pitches, cleanup.kept, sizes)
 
     # Fret choices are scored on the reference notes, so transcription
     # mistakes can't affect them. Timing is synthetic (one note or chord
@@ -107,11 +108,11 @@ def evaluate_clip(
         return [by_note[id(n)] for n in ref_notes]
 
     agreement = {name: position_agreement(positions, placed(assign)) for name, assign in assigners}
-    in_tab = {name: exact_in_tab(positions, assign(cleanup.kept, fretboard), fretboard) for name, assign in assigners}
+    in_tab = {name: exact_in_tab(positions, assign(cleanup.kept, fretboard), fretboard, sizes) for name, assign in assigners}
     if profile:
         sound = profile.string_probabilities(samples, cleanup.kept, fretboard)
         heard = assign_optimized(cleanup.kept, fretboard, settings, sound=sound)
-        in_tab["optimized"] = exact_in_tab(positions, heard, fretboard)
+        in_tab["optimized"] = exact_in_tab(positions, heard, fretboard, sizes)
     return {
         "clip": audio.stem,
         "played": detection.played,

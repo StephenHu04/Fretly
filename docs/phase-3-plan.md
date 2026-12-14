@@ -276,9 +276,14 @@ Started 2026-12-01 while 3.8's last fresh clips are recorded (decision 025).
   per chord. `evaluate.py --chords` scores in chord mode: given the right
   notes, 38 of 39 land on the player's string and fret.
 - ✅ Split-note filter, opt-in (`--split-filter`, decision 029).
-- Found on `chords_1`: real strums take 0.2-0.35 s, far more than the 30 ms
-  window, so strums are split up; noise between chord changes is the largest
-  source of extras left. Both need more chord clips at normal strumming speed.
+- Found on `chords_1`: real strums take up to about 0.6 s, far more than the
+  30 ms window, so strums are split up; noise between chord changes is the
+  largest source of extras left. Both need more chord clips at normal
+  strumming speed.
+- ✅ Chord scoring strum by strum (decision 031): a chord's notes match in any
+  order within 0.75 s. Single-note scores unchanged. It shows the lowest-fret
+  baseline beating the optimizer end to end on the chord clips (35/39 vs
+  25/39), the next thing to look at.
 - Score players 04-05 once, at the end of 3.9.
 - Still to do: reference tabs for chord recordings (the seven early clips and
   new ones), and scoring on them; chord settings for the single-note filters
