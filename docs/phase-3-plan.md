@@ -284,6 +284,12 @@ Started 2026-12-01 while 3.8's last fresh clips are recorded (decision 025).
   order within 0.75 s. Single-note scores unchanged. It shows the lowest-fret
   baseline beating the optimizer end to end on the chord clips (35/39 vs
   25/39), the next thing to look at.
+- ✅ Why the baseline wins (2026-12-14): noise notes, not the fret choice.
+  On only the real notes the optimizer places 21/21 and 14/14 as played;
+  harmonics like B4 pull shapes up the neck. Wider strum grouping and an
+  open-string discount on the chord height cost were both worse (details in
+  `docs/evaluation.md`). Next: a noise filter that works inside chords,
+  tuned on new normal-speed clips.
 - Score players 04-05 once, at the end of 3.9.
 - Still to do: reference tabs for chord recordings (the seven early clips and
   new ones), and scoring on them; chord settings for the single-note filters

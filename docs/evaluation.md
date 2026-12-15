@@ -297,9 +297,25 @@ which matches a chord's notes in any order within a strum (decision 031):
 - **Positions:** given the right notes, chord mode places them almost exactly
   as played.
 - **End to end the baseline wins.** These are open chords, where the lowest
-  fret is what's played, and the optimizer is pulled up the neck by the extra
-  notes and by strums that come apart: a strum takes up to 0.6 s across the
-  strings, far more than the 30 ms window that groups a chord (decision 026).
+  fret is what's played. The cause is the extra notes, not the fret choice
+  or the split-up strums (checked 2026-12-14):
+  - Given only the detected notes that match the reference (the noise
+    removed by hand), the optimizer places all of them as played: 21/21 on
+    `chords_1` and 14/14 on `mixed_1`, even though a strum takes up to 0.6 s
+    and the 30 ms window (decision 026) splits it into several groups.
+  - With the noise left in, it gets 11/21 on `chords_1`. Harmonics such as B4
+    and E5 land in the same group as real notes. They can only be played
+    high up (B4 at e7 or above), so they pull the whole shape up the neck.
+  - Grouping whole strums (0.75 s) instead of 30 ms makes it worse, even
+    on the clean notes: 17/21 on `chords_1` and 2/14 on `mixed_1`, where
+    melody notes get merged into chords.
+  - Two changes to the chord height cost were tried, both making open strings
+    cost nothing as they do for single notes. Each gave 13/21 on `chords_1`
+    but lost on GuitarSet players 00-03 (83.3% and 83.1%, against 83.6%),
+    so decision 028 stays.
+
+  So the next step is filtering noise inside chords, which needs more chord
+  clips at normal strumming speed to tune without fitting these two.
 - **Extra notes** are mostly noise while changing chords, overtones, and one
   note heard as two (which `--split-filter` joins).
 
