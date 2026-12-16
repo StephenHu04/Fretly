@@ -94,6 +94,11 @@ Defined before the optimizer so it's judged on numbers fixed in advance:
 Open strings don't move the hand, so they're skipped when measuring shifts,
 stretch and travel.
 
+In chord mode (3.9) notes starting together count as one event, the way the
+optimizer costs them: a chord's fretted notes join the hand window at once,
+its stretch is its own fret span, and travel and string changes run between
+chords' anchors (lowest fretted note). Without chords nothing changes.
+
 ### 3.5 Dynamic programming optimizer ✅
 Viterbi over the candidate lattice: one column per note, one state per
 (candidate position, hand) pair. There are at most six positions per note and a
@@ -290,11 +295,14 @@ Started 2026-12-01 while 3.8's last fresh clips are recorded (decision 025).
   open-string discount on the chord height cost were both worse (details in
   `docs/evaluation.md`). Next: a noise filter that works inside chords,
   tuned on new normal-speed clips.
+- ✅ Playability metrics treat a chord as one event in chord mode
+  (`measure(..., chords=True)`, used by `make_tab.py --chords` and the API),
+  measured the way the optimizer costs chords (see 3.4). Without chords the
+  numbers are unchanged.
 - Score players 04-05 once, at the end of 3.9.
 - Still to do: reference tabs for chord recordings (the seven early clips and
   new ones), and scoring on them; chord settings for the single-note filters
-  (now simply off with `--chords`), the sound profile and alternative tabs;
-  playability metrics that treat a chord as one event.
+  (now simply off with `--chords`), the sound profile and alternative tabs.
 
 ## Open questions
 - ~~**Hand position as state.**~~ Resolved in 3.5: the state includes the hand

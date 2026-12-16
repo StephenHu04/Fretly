@@ -72,3 +72,57 @@ def test_empty_assignment() -> None:
         "fret_travel": 0,
         "string_changes": 0,
     }
+
+
+# Chords (milestone 3.9): notes starting together are one event.
+
+
+def strums(*chords: tuple[tuple[int, int], ...], step_s: float = 1.0, spread_s: float = 0.01) -> Assignment:
+    """One chord every ``step_s``, its notes ``spread_s`` apart, low string first."""
+    notes = [
+        TabNote(NoteEvent(i * step_s + k * spread_s, (i + 1) * step_s, 60, 100), Position(s, f))
+        for i, chord in enumerate(chords)
+        for k, (s, f) in enumerate(chord)
+    ]
+    return Assignment(notes, [])
+
+
+OPEN_C = ((5, 3), (4, 2), (3, 0), (2, 1), (1, 0))
+OPEN_G = ((6, 3), (5, 2), (4, 0), (3, 0), (2, 0), (1, 3))
+
+
+def test_a_strummed_chord_is_one_event() -> None:
+    note_by_note = measure(strums(OPEN_C))
+    assert (note_by_note.fret_travel, note_by_note.string_changes) == (1 + 1, 4)
+    m = measure(strums(OPEN_C), chords=True)
+    assert (m.notes, m.position_shifts, m.fret_travel, m.string_changes) == (5, 0, 0, 0)
+    assert m.max_stretch == 2  # the C shape spans frets 1-3
+
+
+def test_chord_changes_are_measured_between_anchors() -> None:
+    # C's anchor is B1, G's is A2: one fret and three strings apart.
+    m = measure(strums(OPEN_C, OPEN_G, OPEN_C), chords=True)
+    assert (m.position_shifts, m.fret_travel, m.string_changes) == (0, 2, 2)
+
+
+def test_a_chord_out_of_the_window_is_one_shift() -> None:
+    barre_a = ((6, 5), (5, 7), (4, 7), (3, 6), (2, 5), (1, 5))
+    m = measure(strums(OPEN_C, barre_a), chords=True)
+    assert m.position_shifts == 1
+    assert m.fret_travel == 5 - 1
+
+
+def test_stretch_between_chords_is_timed_from_the_chord_start() -> None:
+    # The strums start 0.26 s apart, too far for a stretch. Their anchors (the
+    # fretted notes) are only 0.16 s apart: last in the first strum, first in
+    # the second.
+    fretted_last = ((1, 0), (2, 0), (3, 0), (4, 0), (5, 0), (6, 1))
+    fretted_first = ((6, 8), (5, 0), (4, 0), (3, 0), (2, 0), (1, 0))
+    m = measure(strums(fretted_last, fretted_first, step_s=0.26, spread_s=0.02), chords=True)
+    assert m.max_stretch == 0
+    assert measure(strums(fretted_last, fretted_first, step_s=0.2, spread_s=0.02), chords=True).max_stretch == 7
+
+
+def test_chords_change_nothing_for_single_notes() -> None:
+    a = tab((1, 7), (2, 0), (1, 8), (3, 2), (3, 9), step_s=0.1)
+    assert measure(a, chords=True) == measure(a)

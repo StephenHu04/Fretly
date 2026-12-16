@@ -181,6 +181,14 @@ def test_chords_option_places_a_chord_on_distinct_strings(tmp_path: Path, capsys
     assert "doesn't work with" in capsys.readouterr().err
 
 
+def test_chords_option_measures_a_chord_as_one_event(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    e_major = [(0.0, 1.0, p, 90) for p in (40, 47, 52, 56, 59, 64)]
+    midi = write_midi(tmp_path / "e.mid", e_major)
+    assert main([str(midi), "--chords", "--json"]) == 0
+    metrics = json.loads(capsys.readouterr().out)["results"]["optimized"]["metrics"]
+    assert (metrics["notes"], metrics["string_changes"], metrics["fret_travel"]) == (6, 0, 0)
+
+
 def test_chords_turn_off_the_single_note_filters() -> None:
     import argparse
 

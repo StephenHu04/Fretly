@@ -57,5 +57,5 @@ def make_tab(
         "unplayable": [n.to_dict() for n in assignment.unplayable],
         "removed": {reason: len(notes) for reason, notes in cleanup.removed.items()},
         "detected": len(transcription.notes),
-        "metrics": measure(assignment).to_dict(),
+        "metrics": measure(assignment, chords=settings.chords).to_dict(),
     }

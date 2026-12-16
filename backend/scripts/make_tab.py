@@ -174,7 +174,7 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         print(f"error [invalid_hint]: {exc}", file=sys.stderr)
         return 1
-    metrics = {m: measure(a) for m, a in assignments.items()}
+    metrics = {m: measure(a, chords=args.chords) for m, a in assignments.items()}
     tabs = {m: render_tab(a, fretboard, args.width) for m, a in assignments.items()}
 
     if args.json:

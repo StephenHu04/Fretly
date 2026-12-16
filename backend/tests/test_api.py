@@ -308,6 +308,8 @@ def test_settings_change_the_tab(client_for: Callable[..., TestClient], write_to
         return client.get(f"/api/transcriptions/{job_id}/result").json()
 
     assert [n["pitch"] for n in result()["notes"]] == [64, 87]  # the quieter note together with E4 is filtered
-    assert [n["pitch"] for n in result(chords="true")["notes"]] == [64, 67, 87]
+    chords = result(chords="true")
+    assert [n["pitch"] for n in chords["notes"]] == [64, 67, 87]
+    assert chords["metrics"]["string_changes"] == 1  # the E4+G4 pair is one event
     short = result(max_fret=19)
     assert [n["pitch"] for n in short["notes"]] == [64] and [n["pitch"] for n in short["unplayable"]] == [87]
