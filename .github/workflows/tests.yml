@@ -55,9 +55,12 @@ jobs:
 
       # The repository is mounted so the tests and samples are there; the
       # image supplies Python, the locked packages, FFmpeg and the model.
+      # PYTHONPATH stands in for `pip install -e .`, for the tests that run
+      # the scripts as commands.
       - name: All tests inside the image
         run: >
-          docker run --rm --user root -v "$PWD:/repo" -w /repo/backend fretly-backend:ci
+          docker run --rm --user root -v "$PWD:/repo" -w /repo/backend -e PYTHONPATH=/repo/backend
+          fretly-backend:ci
           sh -c "pip install --quiet --root-user-action=ignore pytest==9.2.0 httpx2==2.18.1
           && python -m pytest -m 'model or not model' -rs -p no:cacheprovider"
 

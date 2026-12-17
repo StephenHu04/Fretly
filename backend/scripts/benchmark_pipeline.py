@@ -42,7 +42,7 @@ import soundfile as sf
 from pipeline.audio_validation import validate_audio
 from pipeline.errors import PipelineError
 from pipeline.preprocess import TARGET_SAMPLE_RATE, preprocess_audio
-from pipeline.transcribe import PredictFn, TranscriptionError, transcribe
+from pipeline.transcribe import PredictFn, model_import_error, transcribe
 
 DEFAULT_DURATIONS_S = (15.0, 30.0, 60.0)
 
@@ -203,10 +203,7 @@ def import_backend() -> Backend:
         from basic_pitch import ICASSP_2022_MODEL_PATH
         from basic_pitch.inference import Model, predict
     except ImportError as exc:
-        raise TranscriptionError(
-            "model_unavailable",
-            "Basic Pitch is not installed; see README for setup.",
-        ) from exc
+        raise model_import_error(exc) from exc
 
     versions = {}
     for pkg in ("basic-pitch", "tensorflow"):

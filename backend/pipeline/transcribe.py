@@ -57,14 +57,22 @@ class TranscriptionResult:
     settings: TranscriptionSettings
 
 
+def model_import_error(exc: ImportError) -> TranscriptionError:
+    """What to report when Basic Pitch can't be imported: missing, or installed but broken."""
+    missing = exc.name or ""
+    if missing == "basic_pitch" or missing.startswith("basic_pitch."):
+        return TranscriptionError("model_unavailable", "Basic Pitch is not installed; see README for setup.")
+    # Installed, but something it imports is missing (e.g. pkg_resources, decision 032).
+    return TranscriptionError(
+        "model_unavailable", f"Basic Pitch is installed but can't load: missing module {missing!r}; see README for setup."
+    )
+
+
 def _load_predict() -> PredictFn:
     try:
         from basic_pitch.inference import predict
     except ImportError as exc:
-        raise TranscriptionError(
-            "model_unavailable",
-            "Basic Pitch is not installed; see README for setup.",
-        ) from exc
+        raise model_import_error(exc) from exc
     return predict
 
 

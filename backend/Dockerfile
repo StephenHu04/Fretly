@@ -18,7 +18,8 @@ WORKDIR /srv/fretly
 
 # Dependencies first, so a code change doesn't reinstall TensorFlow.
 COPY requirements-linux.lock .
-RUN pip install -r requirements-linux.lock
+RUN pip install -r requirements-linux.lock \
+    && python -c "import basic_pitch.inference"  # fail the build, not the server, if the model can't import
 
 COPY app app
 COPY pipeline pipeline

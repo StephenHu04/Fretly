@@ -97,3 +97,12 @@ def test_missing_model_reports_clearly(
     with pytest.raises(TranscriptionError) as exc:
         transcribe(write_tone(), tmp_path / "x.mid")
     assert exc.value.code == "model_unavailable"
+
+
+def test_a_broken_install_names_what_is_missing() -> None:
+    from pipeline.transcribe import model_import_error
+
+    missing = model_import_error(ModuleNotFoundError("No module named 'basic_pitch'", name="basic_pitch"))
+    assert missing.message == "Basic Pitch is not installed; see README for setup."
+    broken = model_import_error(ModuleNotFoundError("No module named 'pkg_resources'", name="pkg_resources"))
+    assert broken.code == "model_unavailable" and "'pkg_resources'" in broken.message

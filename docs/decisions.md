@@ -962,6 +962,11 @@ Windows-only `tensorflow-intel`), and the dev laptop has no Docker or WSL.
 **Consequences.**
 - The two lock files must change together: update `requirements.lock`, then
   rerun the command in `requirements-linux.lock`.
+- The first CI run found that the model couldn't load on Linux: Basic Pitch
+  imports `resampy`, which imports `pkg_resources`, and setuptools 82
+  removed it. Windows venvs come with an old setuptools, so it never showed
+  there. `pyproject.toml` now caps setuptools below 82, and the image build
+  fails right away if Basic Pitch can't be imported.
 - The image size and memory use on Linux will be known after the first CI
   run. AWS prices are still unchecked.
 - The image isn't pushed anywhere yet, and nothing is created on AWS. Still

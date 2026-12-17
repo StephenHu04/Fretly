@@ -62,7 +62,7 @@ requests-oauthlib==2.0.0
 resampy==0.4.2
 scikit-learn==1.9.1
 scipy==1.17.1
-setuptools==84.2.1
+setuptools==81.0.0
 six==1.17.0
 soundfile==0.13.1
 soxr==1.1.0

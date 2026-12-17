@@ -23,6 +23,10 @@ dependencies = [
 # without TensorFlow.
 transcription = [
     "basic-pitch==0.4.0",
+    # Basic Pitch imports resampy, which imports pkg_resources: setuptools 82
+    # removed it. Older Pythons' venvs come with an old setuptools; fresh Linux
+    # installs don't (decision 032).
+    "setuptools<82",
 ]
 dev = [
     "httpx2>=2.18,<3",  # FastAPI's test client
