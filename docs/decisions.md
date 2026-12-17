@@ -930,3 +930,40 @@ the tab against the optimizer's 25/39.
 **Consequences.** Chord clips can now be scored without hand checks. A strum
 slower than 0.75 s, or chords closer together than that, could still be
 miscounted.
+
+---
+
+## 032 — Package the backend as a Docker image, built and tested in CI
+
+**Date:** 2026-12-16 · **Status:** Accepted
+
+**Context.** Decision 030 picked AWS, and the goal is to spend as close to
+$0 as possible, using free-trial credits first. Every AWS option we'd
+consider (EC2, Lightsail, Lambda with a container image) runs a Linux
+container. There was no Linux lock file (`requirements.lock` lists the
+Windows-only `tensorflow-intel`), and the dev laptop has no Docker or WSL.
+
+**Decision.**
+- `backend/requirements-linux.lock` pins the same versions as the Windows
+  lock, resolved for Linux x86_64 with `uv pip compile` (the command is in
+  the file). It has only what the server needs: no test tools.
+- `backend/Dockerfile`: Python 3.11 slim, FFmpeg, the locked packages and
+  the `app`, `pipeline` and `tab` packages. It runs `uvicorn` on port 8000
+  as a normal user, with a health check.
+- `GET /api/health` answers `{"status": "ok", "model_loaded": ...}`, for the
+  host's health checks.
+- `scripts/smoke_test_api.py` (standard library only) waits for the model,
+  uploads a generated A3 and checks it comes back in the tab. It works
+  against any URL, so it can check a deployed server too.
+- A new CI job builds the image on GitHub's Linux machines, runs every test
+  inside it, the real-model ones included, then starts it and runs the smoke
+  test. Docker isn't needed on the laptop.
+
+**Consequences.**
+- The two lock files must change together: update `requirements.lock`, then
+  rerun the command in `requirements-linux.lock`.
+- The image size and memory use on Linux will be known after the first CI
+  run. AWS prices are still unchecked.
+- The image isn't pushed anywhere yet, and nothing is created on AWS. Still
+  needed before it's public: HTTPS, file cleanup, upload limits per user and
+  a billing alert (decision 030).

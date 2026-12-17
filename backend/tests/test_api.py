@@ -63,6 +63,23 @@ def upload(client: TestClient, path: Path, name: str | None = None, **settings: 
                            files={"file": (name or path.name, f, "application/octet-stream")})
 
 
+def test_health_says_when_the_model_is_loaded(client_for: Callable[..., TestClient]) -> None:
+    class Later(Executor):  # holds the start-up model load until asked
+        def __init__(self) -> None:
+            self.waiting: list[Callable[[], Any]] = []
+
+        def submit(self, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Future[Any]:
+            self.waiting.append(lambda: fn(*args, **kwargs))
+            return Future()
+
+    later = Later()
+    client = client_for(executor=later)
+    assert client.get("/api/health").json() == {"status": "ok", "model_loaded": False}
+    for run in later.waiting:
+        run()
+    assert client.get("/api/health").json() == {"status": "ok", "model_loaded": True}
+
+
 def test_upload_creates_a_job_and_the_result_can_be_fetched(
     client_for: Callable[..., TestClient], write_tone: WriteTone
 ) -> None:
@@ -313,3 +330,22 @@ def test_settings_change_the_tab(client_for: Callable[..., TestClient], write_to
     assert chords["metrics"]["string_changes"] == 1  # the E4+G4 pair is one event
     short = result(max_fret=19)
     assert [n["pitch"] for n in short["notes"]] == [64] and [n["pitch"] for n in short["unplayable"]] == [87]
+
+
+@pytest.mark.ffmpeg
+def test_the_smoke_test_upload_is_one_the_api_accepts(client_for: Callable[..., TestClient]) -> None:
+    """scripts/smoke_test_api.py builds its upload by hand; it must stay one the API reads."""
+    from pipeline.audio_validation import ffprobe_available
+    from scripts.smoke_test_api import TONE_PITCH, multipart, tone_wav
+
+    if not ffprobe_available():
+        pytest.skip("ffmpeg not on PATH")
+    client = client_for(load_predict=lambda: FakePredict([(0.0, 1.0, TONE_PITCH, 0.8, None)]))
+    body, content_type = multipart({"max_fret": "19"}, "file", "tone.wav", tone_wav())
+    response = client.post("/api/transcriptions", content=body, headers={"Content-Type": content_type})
+    assert response.status_code == 202, response.text
+    job = response.json()
+    assert job["settings"]["max_fret"] == 19
+    assert job["audio"]["duration_s"] == pytest.approx(1.5, abs=0.01)
+    result = client.get(f"/api/transcriptions/{job['id']}/result").json()
+    assert [n["pitch"] for n in result["notes"]] == [TONE_PITCH]

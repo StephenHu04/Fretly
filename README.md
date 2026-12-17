@@ -62,6 +62,9 @@ pip install -r requirements.lock
 pip install -e . --no-deps
 ```
 
+`requirements.lock` was made on Windows. On Linux use `requirements-linux.lock`
+(the same versions, without the test tools), then `pip install -e ".[dev]"`.
+
 Or install the latest compatible versions instead:
 
 ```bash
@@ -223,6 +226,22 @@ curl localhost:8000/api/transcriptions/<id>/status
 curl localhost:8000/api/transcriptions/<id>/result
 ```
 
+`GET /api/health` says whether the server is up and the model is loaded.
+
+### Docker
+
+The backend also runs as a Docker image (decision 032): Linux, FFmpeg and
+the model included.
+
+```bash
+docker build -t fretly-backend backend
+docker run -p 8000:8000 fretly-backend
+python backend/scripts/smoke_test_api.py http://127.0.0.1:8000   # upload a tone, check its tab
+```
+
+CI builds the image, runs every test inside it, including the real-model
+ones, and runs the smoke test against it. So you don't need Docker locally.
+
 - **Settings:** optional form fields `max_fret` (1-24, default 24), `style`
   (`balanced`, `open` or `lead`) and `chords` (`true` or `false`), as in
   `make_tab.py`, which gives the same tab for the same settings. An invalid
@@ -360,7 +379,10 @@ backend/
   scripts/compare_assigners.py   optimizer vs baseline on the fixed phrases
   scripts/score_guitarset.py     fret choice against GuitarSet players
   scripts/benchmark_pipeline.py  cold start, inference speed and memory benchmark
+  scripts/smoke_test_api.py      check a running API end to end (CI and deployed servers)
   tests/                         pytest suite (fixtures generated at runtime)
+  Dockerfile                     the API as a Linux image (decision 032)
+  requirements-linux.lock        exact package versions for that image
 samples/                         local recordings (audio files are git-ignored)
 docs/                            evaluation, decisions and phase plans
 PROJECT_SPEC.md                  specification and roadmap

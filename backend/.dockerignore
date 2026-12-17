@@ -1,0 +1,7 @@
+# Only the Dockerfile's COPY lines matter; keep the build context small.
+*
+!requirements-linux.lock
+!app/
+!pipeline/
+!tab/
+**/__pycache__

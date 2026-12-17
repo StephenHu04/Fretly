@@ -33,3 +33,40 @@ jobs:
 
       - name: Run tests
         run: pytest -rs
+
+  # The Docker image (backend/Dockerfile) with the real model, on Linux:
+  # build it, run every test inside it (the real-model ones included), then
+  # start it and send it a recording (decision 032).
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build the image
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          load: true
+          tags: fretly-backend:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # The repository is mounted so the tests and samples are there; the
+      # image supplies Python, the locked packages, FFmpeg and the model.
+      - name: All tests inside the image
+        run: >
+          docker run --rm --user root -v "$PWD:/repo" -w /repo/backend fretly-backend:ci
+          sh -c "pip install --quiet --root-user-action=ignore pytest==9.2.0 httpx2==2.18.1
+          && python -m pytest -m 'model or not model' -rs -p no:cacheprovider"
+
+      - name: Start the API
+        run: docker run -d --name api -p 8000:8000 fretly-backend:ci
+
+      - name: Upload a recording and get its tab
+        run: python3 backend/scripts/smoke_test_api.py http://127.0.0.1:8000 --timeout 180
+
+      - name: Server log
+        if: always()
+        run: docker logs api || true

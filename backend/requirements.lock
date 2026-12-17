@@ -1,6 +1,7 @@
 # Exact versions verified on Python 3.11.9 / Windows, 2026-11-13.
 # Install with: pip install -r requirements.lock && pip install -e . --no-deps
 # API packages (Phase 4) added 2026-12-07.
+# Linux (the Docker image): requirements-linux.lock has the same versions; update both together.
 absl-py==2.5.1
 annotated-doc==0.0.7
 annotated-types==0.8.0

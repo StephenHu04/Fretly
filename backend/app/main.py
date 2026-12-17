@@ -123,6 +123,11 @@ def create_app(
             raise ApiError(404, "job_not_found", "No transcription with that ID.")
         return job
 
+    @app.get("/api/health")
+    def health() -> dict[str, Any]:
+        """For the host's health checks: the server answers, and whether the model is loaded yet."""
+        return {"status": "ok", "model_loaded": "predict" in model}
+
     @app.post("/api/transcriptions", status_code=202)
     def create_transcription(
         file: Annotated[UploadFile, File()],
