@@ -993,7 +993,9 @@ Docker. The account's organization only allows EC2 in that region.
 - The security group lets in port 80 from the owner's IP address only, and
   there's no SSH. Commands run through Systems Manager, using the
   `fretly-ec2` role.
-- The instance is stopped when not in use.
+- The instance is stopped when not in use. An EventBridge schedule also
+  stops it every night at 23:59 Pacific time, in case it was left running.
+  Its role may stop only that instance.
 
 `deploy/aws-ec2/README.md` has the commands to create, run and remove it.
 

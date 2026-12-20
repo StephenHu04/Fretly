@@ -10,6 +10,8 @@ public yet.
 | EC2 instance | tag `Name=fretly-api` | Amazon Linux 2023, 2 GB memory, 20 GB disk, Docker |
 | Security group | `fretly-api` | HTTP (port 80) from the owner's IP only; no SSH |
 | IAM role and instance profile | `fretly-ec2` | `AmazonSSMManagedInstanceCore`, so Systems Manager can run commands on it |
+| EventBridge schedule | `fretly-nightly-stop` | Stops the instance every night at 23:59 Pacific time (`America/Los_Angeles`, so it follows daylight saving) |
+| IAM role | `fretly-nightly-stop` | Lets the schedule stop instances tagged `Name=fretly-api`, and nothing else (`scheduler-stop-policy.json`) |
 
 Everything is tagged `Project=fretly`. `user-data.sh` sets up the instance
 on first boot; `update.sh` redeploys the latest `main`.
@@ -44,6 +46,23 @@ aws ec2 run-instances --image-id $AMI --instance-type t3.small --security-group-
   --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=fretly-api},{Key=Project,Value=fretly}]"
 ```
 
+The nightly stop:
+
+```bash
+ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
+aws iam create-role --role-name fretly-nightly-stop --assume-role-policy-document \
+  "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"scheduler.amazonaws.com\"},\"Action\":\"sts:AssumeRole\",\"Condition\":{\"StringEquals\":{\"aws:SourceAccount\":\"$ACCOUNT\"}}}]}"
+aws iam put-role-policy --role-name fretly-nightly-stop --policy-name stop-fretly-api \
+  --policy-document file://deploy/aws-ec2/scheduler-stop-policy.json
+aws scheduler create-schedule --name fretly-nightly-stop \
+  --schedule-expression "cron(59 23 * * ? *)" --schedule-expression-timezone America/Los_Angeles \
+  --flexible-time-window Mode=OFF \
+  --target "{\"Arn\":\"arn:aws:scheduler:::aws-sdk:ec2:stopInstances\",\"RoleArn\":\"arn:aws:iam::$ACCOUNT:role/fretly-nightly-stop\",\"Input\":\"{\\\"InstanceIds\\\":[\\\"$ID\\\"]}\"}"
+```
+
+The schedule names the instance ID, so a replacement instance needs the
+schedule updated (`aws scheduler update-schedule`, same arguments).
+
 The first boot takes several minutes: installing Docker, then building the
 image (TensorFlow is a large download).
 
@@ -65,7 +84,8 @@ aws ec2 describe-instances --instance-ids $ID \
 # Check it end to end
 python backend/scripts/smoke_test_api.py http://<address>
 
-# Stop when not in use; start again later (the API comes back by itself)
+# Stop when not in use (it also stops itself at 23:59 Pacific); start again later
+# (the API comes back by itself)
 aws ec2 stop-instances --instance-ids $ID
 aws ec2 start-instances --instance-ids $ID
 
@@ -91,6 +111,9 @@ aws ec2 authorize-security-group-ingress --group-id $SG --protocol tcp --port 80
 ## Removing it all
 
 ```bash
+aws scheduler delete-schedule --name fretly-nightly-stop
+aws iam delete-role-policy --role-name fretly-nightly-stop --policy-name stop-fretly-api
+aws iam delete-role --role-name fretly-nightly-stop
 aws ec2 terminate-instances --instance-ids $ID   # also deletes its disk
 aws ec2 wait instance-terminated --instance-ids $ID
 aws ec2 delete-security-group --group-name fretly-api
