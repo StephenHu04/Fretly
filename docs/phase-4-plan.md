@@ -6,7 +6,7 @@ and the result; failures give safe, useful messages.
 
 **Status:** started 2026-12-07, while milestone 3.9 (chords) waits for chord
 recordings. 4.1 done 2026-12-07; 4.2 done 2026-12-09; 4.3 done
-2026-12-10 except the sound profile.
+2026-12-10 except the sound profile; 4.4 started 2026-12-19.
 
 **Approach.** Start with the simplest setup that works on one machine, as the
 spec asks: FastAPI, a background thread, jobs in memory and files on local
@@ -56,8 +56,10 @@ command line and the API always give the same tab.
   its contents need checking before they're used. It also doesn't work with
   chords yet.
 
-### 4.4 Persistence and storage
-- Jobs survive a restart (proposed: SQLite, decision 030).
+### 4.4 Persistence and storage (in progress)
+- ✅ Jobs survive a restart: SQLite in the storage folder (decision 034).
+  The cached results come from the same table, and jobs a restart cut off
+  are marked failed (`interrupted`).
 - A storage layer for uploads and outputs: local disk now, S3 later.
 - Old uploads and outputs are cleaned up; `DELETE /api/transcriptions/{id}`.
 - `PATCH /api/transcriptions/{id}/tab` for the editor's corrections (Phase 5).

@@ -1,0 +1,101 @@
+# Practice deploy: one EC2 instance (decision 033)
+
+The backend's Docker image on one `t3.small` in `us-east-2`, reachable on
+port 80 from one IP address only. For trying the API on AWS before
+milestone 4.4 adds persistence, limits and cleanup. It isn't meant to be
+public yet.
+
+| Resource | Name | What it's for |
+|---|---|---|
+| EC2 instance | tag `Name=fretly-api` | Amazon Linux 2023, 2 GB memory, 20 GB disk, Docker |
+| Security group | `fretly-api` | HTTP (port 80) from the owner's IP only; no SSH |
+| IAM role and instance profile | `fretly-ec2` | `AmazonSSMManagedInstanceCore`, so Systems Manager can run commands on it |
+
+Everything is tagged `Project=fretly`. `user-data.sh` sets up the instance
+on first boot; `update.sh` redeploys the latest `main`.
+
+Rough cost in `us-east-2` (not checked against current prices): about
+$20 a month running (instance, public IPv4, disk), about $1.60 a month
+stopped (disk only).
+
+## Creating it
+
+These are the commands that made it on 2026-12-19.
+
+```bash
+export AWS_REGION=us-east-2 MSYS_NO_PATHCONV=1
+VPC=$(aws ec2 describe-vpcs --filters Name=is-default,Values=true --query "Vpcs[0].VpcId" --output text)
+SG=$(aws ec2 create-security-group --group-name fretly-api --description "Fretly API - HTTP from the owner IP only" \
+  --vpc-id $VPC --query GroupId --output text)
+aws ec2 authorize-security-group-ingress --group-id $SG --protocol tcp --port 80 \
+  --cidr $(curl -s https://checkip.amazonaws.com)/32
+
+aws iam create-role --role-name fretly-ec2 --assume-role-policy-document file://deploy/aws-ec2/trust-ec2.json
+aws iam attach-role-policy --role-name fretly-ec2 --policy-arn arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+aws iam create-instance-profile --instance-profile-name fretly-ec2
+aws iam add-role-to-instance-profile --instance-profile-name fretly-ec2 --role-name fretly-ec2
+
+AMI=$(aws ssm get-parameter --name /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64 \
+  --query Parameter.Value --output text)
+aws ec2 run-instances --image-id $AMI --instance-type t3.small --security-group-ids $SG \
+  --iam-instance-profile Name=fretly-ec2 --user-data file://deploy/aws-ec2/user-data.sh \
+  --block-device-mappings "DeviceName=/dev/xvda,Ebs={VolumeSize=20,VolumeType=gp3,DeleteOnTermination=true}" \
+  --metadata-options HttpTokens=required,HttpEndpoint=enabled \
+  --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=fretly-api},{Key=Project,Value=fretly}]"
+```
+
+The first boot takes several minutes: installing Docker, then building the
+image (TensorFlow is a large download).
+
+## Commands
+
+Run from the repository root in Git Bash, with the AWS CLI set to
+`us-east-2`. `MSYS_NO_PATHCONV=1` stops Git Bash turning `/aws/...` and
+`/opt/...` into Windows paths.
+
+```bash
+ID=$(aws ec2 describe-instances --filters Name=tag:Name,Values=fretly-api \
+  Name=instance-state-name,Values=pending,running,stopping,stopped \
+  --query "Reservations[0].Instances[0].InstanceId" --output text)
+
+# State and address (the address changes after every stop and start)
+aws ec2 describe-instances --instance-ids $ID \
+  --query "Reservations[0].Instances[0].[State.Name,PublicIpAddress]" --output text
+
+# Check it end to end
+python backend/scripts/smoke_test_api.py http://<address>
+
+# Stop when not in use; start again later (the API comes back by itself)
+aws ec2 stop-instances --instance-ids $ID
+aws ec2 start-instances --instance-ids $ID
+
+# Deploy the latest main
+MSYS_NO_PATHCONV=1 aws ssm send-command --instance-ids $ID --document-name AWS-RunShellScript \
+  --parameters 'commands=["bash /opt/fretly/deploy/aws-ec2/update.sh"]' --query Command.CommandId --output text
+aws ssm get-command-invocation --instance-id $ID --command-id <command id> \
+  --query "[Status,StandardOutputContent]" --output text
+
+# Server log
+MSYS_NO_PATHCONV=1 aws ssm send-command --instance-ids $ID --document-name AWS-RunShellScript \
+  --parameters 'commands=["docker logs --tail 50 fretly"]' --query Command.CommandId --output text
+```
+
+If your IP address changes, replace the rule:
+
+```bash
+SG=$(aws ec2 describe-security-groups --group-names fretly-api --query "SecurityGroups[0].GroupId" --output text)
+aws ec2 revoke-security-group-ingress --group-id $SG --protocol tcp --port 80 --cidr <old ip>/32
+aws ec2 authorize-security-group-ingress --group-id $SG --protocol tcp --port 80 --cidr $(curl -s https://checkip.amazonaws.com)/32
+```
+
+## Removing it all
+
+```bash
+aws ec2 terminate-instances --instance-ids $ID   # also deletes its disk
+aws ec2 wait instance-terminated --instance-ids $ID
+aws ec2 delete-security-group --group-name fretly-api
+aws iam remove-role-from-instance-profile --instance-profile-name fretly-ec2 --role-name fretly-ec2
+aws iam delete-instance-profile --instance-profile-name fretly-ec2
+aws iam detach-role-policy --role-name fretly-ec2 --policy-arn arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+aws iam delete-role --role-name fretly-ec2
+```

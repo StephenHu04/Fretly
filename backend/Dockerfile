@@ -1,6 +1,6 @@
 # The Fretly API with the transcription model, for any Linux host (decision 032).
 #   docker build -t fretly-backend backend
-#   docker run -p 8000:8000 fretly-backend        # http://localhost:8000/docs
+#   docker run -p 8000:8000 -v fretly-data:/data fretly-backend   # http://localhost:8000/docs
 FROM python:3.11-slim-bookworm
 
 # FFmpeg converts uploads to WAV and reads their length (pipeline/audio_*.py).
@@ -25,8 +25,12 @@ COPY app app
 COPY pipeline pipeline
 COPY tab tab
 
-# Run as a normal user, not root.
-RUN useradd --create-home --uid 10001 fretly
+# Run as a normal user, not root. Uploads and the job database go in /data;
+# mount a volume there to keep them when the container is replaced.
+RUN useradd --create-home --uid 10001 fretly \
+    && mkdir /data && chown fretly /data
+ENV FRETLY_STORAGE_DIR=/data
+VOLUME /data
 USER fretly
 
 EXPOSE 8000

@@ -8,7 +8,9 @@ created, so a bad file is refused at once. Accepted jobs run one at a time on
 a background thread, which loads the model once when the server starts
 (decision 008); clients poll ``/status`` and then fetch ``/result``. An upload
 identical to an earlier finished one (same bytes, by SHA-256, and the same
-settings) is answered from memory without running the model. Every error has the shape
+settings) is answered from that job's result without running the model. Jobs
+are kept in SQLite in the storage folder, so they survive a restart (decision
+034). Every error has the shape
 ``{"error": {"code": ..., "message": ...}}``.
 """
 
@@ -16,9 +18,9 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 import shutil
 import tempfile
-import threading
 from collections.abc import AsyncIterator, Callable
 from concurrent.futures import Executor, ThreadPoolExecutor
 from contextlib import asynccontextmanager
@@ -61,14 +63,20 @@ def create_app(
     max_upload_bytes: int = DEFAULT_MAX_FILE_BYTES,
     load_predict: Callable[[], PredictFn] = load_model_predict,
 ) -> FastAPI:
-    """Build the app. Tests pass their own storage folder, executor, tab maker and model."""
-    storage = storage_dir or Path(tempfile.gettempdir()) / "fretly-jobs"
-    jobs = JobStore()
+    """Build the app. Tests pass their own storage folder, executor, tab maker and model.
+
+    Without ``storage_dir``, uploads and the job database go to
+    ``$FRETLY_STORAGE_DIR``, or a ``fretly-jobs`` folder in the system temp folder.
+    """
+    storage = storage_dir or Path(os.environ.get("FRETLY_STORAGE_DIR") or Path(tempfile.gettempdir()) / "fretly-jobs")
+    storage.mkdir(parents=True, exist_ok=True)
+    jobs = JobStore(storage / "jobs.sqlite3")
+    # Jobs that were running when the server stopped will never finish.
+    interrupted = jobs.fail_unfinished(JobError("interrupted", "The server restarted before this job finished. Please upload the file again."))
+    if interrupted:
+        log.warning("marked %d unfinished job(s) as failed after a restart", interrupted)
     state: dict[str, Executor] = {}
     model: dict[str, PredictFn] = {}  # loaded once, used only on the worker thread
-    # Finished results by the upload's SHA-256 and its settings.
-    results: dict[tuple[str, TabSettings], dict[str, Any]] = {}
-    results_lock = threading.Lock()
 
     def predictor() -> PredictFn:
         """The loaded model, loading it if needed. A failed load is tried again by the next job."""
@@ -84,12 +92,12 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        storage.mkdir(parents=True, exist_ok=True)
         # One worker: the model is heavy, and jobs run in the order they came in.
         state["executor"] = executor or ThreadPoolExecutor(max_workers=1, thread_name_prefix="fretly-job")
         state["executor"].submit(warm_up)  # first in the queue, so jobs wait for it rather than loading it again
         yield
         state["executor"].shutdown(wait=False, cancel_futures=True)
+        jobs.close()
 
     app = FastAPI(title="Fretly", summary="Guitar recordings to tablature", lifespan=lifespan)
 
@@ -102,7 +110,7 @@ def create_app(
         fields = ", ".join(".".join(str(p) for p in e["loc"] if p != "body") for e in exc.errors())
         return _error(422, "invalid_request", f"Missing or invalid: {fields}." if fields else "Invalid request.")
 
-    def run_job(job_id: str, audio: Path, digest: str, settings: TabSettings) -> None:
+    def run_job(job_id: str, audio: Path, settings: TabSettings) -> None:
         try:
             result = tab_maker(audio, audio.parent, lambda stage: jobs.update(job_id, status=stage),
                                predict_fn=predictor(), settings=settings)
@@ -113,8 +121,6 @@ def create_app(
             jobs.update(job_id, status=JobStatus.FAILED,
                         error=JobError("internal_error", "Something went wrong while making the tab."))
         else:
-            with results_lock:
-                results[digest, settings] = result
             jobs.update(job_id, status=JobStatus.COMPLETED, result=result)
 
     def get_job(job_id: str) -> Job:
@@ -164,14 +170,13 @@ def create_app(
             raise
         audio_info = {"duration_s": round(info.duration_s, 3), "format": info.format}
         digest = sha256.hexdigest()
-        with results_lock:
-            cached = results.get((digest, settings))
+        cached = jobs.find_result(digest, settings)
         job = Job(job_id, Path(file.filename or "").name, audio_info, settings)
         if cached is not None:
             shutil.rmtree(folder, ignore_errors=True)  # the earlier job's files already cover it
-            return jobs.add(replace(job, status=JobStatus.COMPLETED, result=cached, cached=True)).to_dict()
-        jobs.add(job)
-        state["executor"].submit(run_job, job_id, audio, digest, settings)
+            return jobs.add(replace(job, status=JobStatus.COMPLETED, result=cached, cached=True), digest).to_dict()
+        jobs.add(job, digest)
+        state["executor"].submit(run_job, job_id, audio, settings)
         return job.to_dict()
 
     @app.get("/api/transcriptions/{job_id}")

@@ -1,0 +1,78 @@
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from app.jobs import Job, JobError, JobStatus, JobStore
+from app.settings import TabSettings
+
+AUDIO = {"duration_s": 2.5, "format": "wav"}
+DEFAULT = TabSettings()
+
+
+def job(job_id: str, settings: TabSettings = DEFAULT) -> Job:
+    return Job(job_id, "clip.wav", AUDIO, settings)
+
+
+def test_a_job_comes_back_exactly_as_stored() -> None:
+    store = JobStore()
+    stored = store.add(job("a", TabSettings(max_fret=19, style="lead", chords=True)), digest="d1")
+    assert store.get("a") == stored
+    done = store.update("a", status=JobStatus.COMPLETED, result={"tab": "e|-0-|", "notes": [{"pitch": 64}]})
+    assert store.get("a") == done
+    assert done.updated_at >= stored.updated_at and done.created_at == stored.created_at
+    failed = store.update("a", status=JobStatus.FAILED, error=JobError("bad", "Something went wrong."))
+    assert store.get("a") == failed
+
+
+def test_unknown_jobs() -> None:
+    store = JobStore()
+    assert store.get("missing") is None
+    with pytest.raises(KeyError):
+        store.update("missing", status=JobStatus.FAILED)
+
+
+def test_results_are_found_by_upload_and_settings() -> None:
+    store = JobStore()
+    lead = TabSettings(style="lead")
+    store.add(job("old"), digest="d1")
+    store.update("old", status=JobStatus.COMPLETED, result={"tab": "old"})
+    store.add(job("new"), digest="d1")
+    store.update("new", status=JobStatus.COMPLETED, result={"tab": "new"})
+    store.add(job("running"), digest="d1")  # not finished: never a result
+    store.add(job("other", lead), digest="d1")
+    store.update("other", status=JobStatus.FAILED, error=JobError("x", "y"))  # failed: never a result
+
+    assert store.find_result("d1", TabSettings()) == {"tab": "new"}
+    assert store.find_result("d1", lead) is None
+    assert store.find_result("d2", TabSettings()) is None
+
+
+def test_jobs_survive_reopening_the_file(tmp_path: Path) -> None:
+    path = tmp_path / "jobs.sqlite3"
+    first = JobStore(path)
+    first.add(job("done"), digest="d1")
+    first.update("done", status=JobStatus.COMPLETED, result={"tab": "t"})
+    first.add(job("busy"), digest="d2")
+    first.update("busy", status=JobStatus.TRANSCRIBING)
+    first.close()
+
+    again = JobStore(path)
+    assert again.get("done") is not None and again.find_result("d1", TabSettings()) == {"tab": "t"}
+    assert again.fail_unfinished(JobError("interrupted", "Upload it again.")) == 1
+    busy = again.get("busy")
+    assert busy is not None and busy.status is JobStatus.FAILED
+    assert busy.error == JobError("interrupted", "Upload it again.")
+    assert again.get("done").status is JobStatus.COMPLETED  # type: ignore[union-attr]
+
+
+def test_a_database_from_a_newer_version_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "jobs.sqlite3"
+    JobStore(path).close()
+    db = sqlite3.connect(path)
+    db.execute(f"PRAGMA user_version = {JobStore.SCHEMA_VERSION + 1}")
+    db.close()
+    with pytest.raises(RuntimeError, match="version"):
+        JobStore(path)

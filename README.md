@@ -22,7 +22,7 @@ measurement, are in [docs/evaluation.md](docs/evaluation.md).
 | 3. Tablature engine | Done except chords (milestone 3.9), which wait for chord recordings ([plan](docs/phase-3-plan.md)) |
 | 4. API and background jobs | In progress: a local API works ([plan](docs/phase-4-plan.md)) |
 | 5. Web app and tab editor | Not started |
-| 6. Evaluation, polish, deployment | Not started; the backend will go on AWS (decision 030) |
+| 6. Evaluation, polish, deployment | Not started. A practice deploy runs on AWS EC2 ([deploy/aws-ec2](deploy/aws-ec2/README.md), decision 033) |
 
 ## Documents
 
@@ -235,7 +235,7 @@ the model included.
 
 ```bash
 docker build -t fretly-backend backend
-docker run -p 8000:8000 fretly-backend
+docker run -p 8000:8000 -v fretly-data:/data fretly-backend   # jobs kept in the fretly-data volume
 python backend/scripts/smoke_test_api.py http://127.0.0.1:8000   # upload a tone, check its tab
 ```
 
@@ -255,9 +255,12 @@ ones, and runs the smoke test against it. So you don't need Docker locally.
   (decision 008), so a job takes under a second for a 5-30 s clip. The same
   file with the same settings returns the earlier result at once
   (`"cached": true`).
-- **Not yet:** jobs and cached results are kept in memory (lost on restart),
-  files go to a `fretly-jobs` folder in the system temp folder and aren't
-  cleaned up, and the sound profile can't be used through the API.
+- **Storage:** jobs and their results are kept in SQLite (`jobs.sqlite3`),
+  in a `fretly-jobs` folder in the system temp folder, beside the uploads.
+  They survive a restart; a job the restart cut off is marked failed
+  (`interrupted`) (decision 034).
+- **Not yet:** old uploads aren't cleaned up, and the sound profile can't be
+  used through the API.
 
 ## Checking the results
 
@@ -348,7 +351,7 @@ ruff check .        # add --fix to apply safe fixes
 ```text
 backend/
   app/main.py                    HTTP API: upload, job status, result
-  app/jobs.py                    job stages and the in-memory job store
+  app/jobs.py                    job stages and the SQLite job store
   app/settings.py                what a client can choose for one job
   app/service.py                 the pipeline as one call that reports its stages
   pipeline/errors.py             PipelineError base (stable code + user-safe message)

@@ -57,6 +57,11 @@ def client_for(tmp_path: Path) -> Iterator[Callable[..., TestClient]]:
         client.__exit__(None, None, None)
 
 
+def job_folders(tmp_path: Path) -> list[Path]:
+    """Upload folders in the storage folder (the job database sits beside them)."""
+    return [p for p in (tmp_path / "jobs").iterdir() if p.is_dir()]
+
+
 def upload(client: TestClient, path: Path, name: str | None = None, **settings: Any) -> Any:
     with path.open("rb") as f:
         return client.post("/api/transcriptions", data=settings,
@@ -161,7 +166,7 @@ def test_bad_uploads_are_refused_without_a_job(
     path.write_bytes(content)
     response = upload(client, path, name)
     assert response.status_code == status and response.json()["error"]["code"] == code
-    assert not any((tmp_path / "jobs").iterdir())  # nothing left behind
+    assert not job_folders(tmp_path)  # nothing left behind
 
 
 def test_uploads_over_the_size_limit_are_refused(
@@ -286,7 +291,7 @@ def test_bad_settings_are_refused_by_name(
     response = upload(client_for(tab_maker=fake_tab()), write_tone(), **bad)
     assert response.status_code == 422 and response.json()["error"]["code"] == "invalid_request"
     assert next(iter(bad)) in response.json()["error"]["message"]
-    assert not any((tmp_path / "jobs").iterdir())
+    assert not job_folders(tmp_path)
 
 
 def test_every_optimizer_style_is_accepted(client_for: Callable[..., TestClient], write_tone: WriteTone) -> None:
@@ -349,3 +354,32 @@ def test_the_smoke_test_upload_is_one_the_api_accepts(client_for: Callable[..., 
     assert job["audio"]["duration_s"] == pytest.approx(1.5, abs=0.01)
     result = client.get(f"/api/transcriptions/{job['id']}/result").json()
     assert [n["pitch"] for n in result["notes"]] == [TONE_PITCH]
+
+
+class Never(Executor):
+    """Accepts jobs and never runs them, like a server stopped mid-job."""
+
+    def submit(self, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Future[Any]:
+        return Future()
+
+
+def test_jobs_survive_a_restart(client_for: Callable[..., TestClient], write_tone: WriteTone) -> None:
+    clip = write_tone(name="clip.wav")
+    before = client_for(tab_maker=fake_tab())
+    done = upload(before, clip).json()
+    stopped = client_for(executor=Never(), tab_maker=fake_tab())
+    cut_off = upload(stopped, write_tone(name="other.wav", duration_s=2.0)).json()
+    assert stopped.get(f"/api/transcriptions/{cut_off['id']}/status").json()["status"] == "pending"
+
+    after = client_for(tab_maker=fake_tab(error=AssertionError("the model must not run again")))
+    assert after.get(f"/api/transcriptions/{done['id']}/result").json()["tab"] == "e|-0-|"
+    again = upload(after, clip).json()  # same file and settings: answered from the stored result
+    assert again["status"] == "completed" and again["cached"]
+    failed = after.get(f"/api/transcriptions/{cut_off['id']}").json()
+    assert failed["status"] == "failed" and failed["error"]["code"] == "interrupted"
+
+
+def test_the_storage_folder_can_be_set_by_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FRETLY_STORAGE_DIR", str(tmp_path / "data"))
+    create_app(executor=RunNow(), load_predict=FakePredict)
+    assert (tmp_path / "data" / "jobs.sqlite3").is_file()

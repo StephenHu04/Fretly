@@ -1,16 +1,20 @@
 """Transcription jobs and where they're kept.
 
 A job moves through the stages in ``JobStatus`` in order and ends COMPLETED or
-FAILED. Jobs live in memory for now (phase 4.1), so they're lost on restart.
+FAILED. Jobs are kept in SQLite (milestone 4.4, decision 034), so they survive
+a restart; a job the restart interrupted is marked failed.
 """
 
 from __future__ import annotations
 
+import json
+import sqlite3
 import threading
 import uuid
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
+from pathlib import Path
 from typing import Any
 
 from app.settings import TabSettings
@@ -68,28 +72,114 @@ class Job:
         }
 
 
-class JobStore:
-    """Jobs by ID, safe to use from the request handlers and the worker thread at once."""
+def _to_json(job: Job) -> str:
+    return json.dumps({**job.to_dict(), "result": job.result})
 
-    def __init__(self) -> None:
-        self._jobs: dict[str, Job] = {}
+
+def _from_json(text: str) -> Job:
+    data = json.loads(text)
+    error = data["error"]
+    return Job(
+        id=data["id"],
+        filename=data["filename"],
+        audio=data["audio"],
+        settings=TabSettings(**data["settings"]),
+        status=JobStatus(data["status"]),
+        created_at=datetime.fromisoformat(data["created_at"]),
+        updated_at=datetime.fromisoformat(data["updated_at"]),
+        error=None if error is None else JobError(error["code"], error["message"]),
+        result=data["result"],
+        cached=data["cached"],
+    )
+
+
+def _settings_key(settings: TabSettings) -> str:
+    return json.dumps(settings.to_dict(), sort_keys=True)
+
+
+class JobStore:
+    """Jobs by ID in one SQLite file, safe to use from the request handlers and the worker thread at once.
+
+    Each job is stored whole as JSON, with the columns needed to look it up
+    beside it. ``":memory:"`` keeps them in memory instead (for tests).
+    """
+
+    SCHEMA_VERSION = 1
+
+    def __init__(self, path: Path | str = ":memory:") -> None:
+        self._db = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
         self._lock = threading.Lock()
+        with self._lock:
+            self._db.execute("PRAGMA journal_mode=WAL")
+            version = self._db.execute("PRAGMA user_version").fetchone()[0]
+            if version not in (0, self.SCHEMA_VERSION):
+                raise RuntimeError(f"{path}: job database version {version}, expected {self.SCHEMA_VERSION}")
+            self._db.execute(
+                """CREATE TABLE IF NOT EXISTS jobs (
+                    id TEXT PRIMARY KEY,
+                    status TEXT NOT NULL,
+                    digest TEXT NOT NULL,     -- SHA-256 of the upload
+                    settings TEXT NOT NULL,   -- TabSettings as sorted JSON
+                    updated_at TEXT NOT NULL,
+                    job TEXT NOT NULL         -- the whole Job as JSON
+                )"""
+            )
+            self._db.execute("CREATE INDEX IF NOT EXISTS jobs_by_upload ON jobs (digest, settings, status)")
+            self._db.execute(f"PRAGMA user_version = {self.SCHEMA_VERSION}")
 
     @staticmethod
     def new_id() -> str:
         return uuid.uuid4().hex
 
-    def add(self, job: Job) -> Job:
+    def add(self, job: Job, digest: str = "") -> Job:
         with self._lock:
-            self._jobs[job.id] = job
+            self._db.execute(
+                "INSERT INTO jobs (id, status, digest, settings, updated_at, job) VALUES (?, ?, ?, ?, ?, ?)",
+                (job.id, job.status.value, digest, _settings_key(job.settings), job.updated_at.isoformat(), _to_json(job)),
+            )
         return job
 
     def get(self, job_id: str) -> Job | None:
         with self._lock:
-            return self._jobs.get(job_id)
+            row = self._db.execute("SELECT job FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        return None if row is None else _from_json(row[0])
 
     def update(self, job_id: str, **changes: Any) -> Job:
         with self._lock:
-            job = replace(self._jobs[job_id], updated_at=_now(), **changes)
-            self._jobs[job_id] = job
+            row = self._db.execute("SELECT job FROM jobs WHERE id = ?", (job_id,)).fetchone()
+            if row is None:
+                raise KeyError(job_id)
+            job = replace(_from_json(row[0]), updated_at=_now(), **changes)
+            self._db.execute(
+                "UPDATE jobs SET status = ?, updated_at = ?, job = ? WHERE id = ?",
+                (job.status.value, job.updated_at.isoformat(), _to_json(job), job_id),
+            )
             return job
+
+    def find_result(self, digest: str, settings: TabSettings) -> dict[str, Any] | None:
+        """The result of the latest completed job for the same upload and settings, if any."""
+        with self._lock:
+            row = self._db.execute(
+                "SELECT job FROM jobs WHERE digest = ? AND settings = ? AND status = ? "
+                "ORDER BY updated_at DESC, rowid DESC LIMIT 1",
+                (digest, _settings_key(settings), JobStatus.COMPLETED.value),
+            ).fetchone()
+        return None if row is None else _from_json(row[0]).result
+
+    def fail_unfinished(self, error: JobError) -> int:
+        """Mark every job that hasn't finished as failed (after a restart); returns how many."""
+        with self._lock:
+            ids = [
+                r[0]
+                for r in self._db.execute(
+                    "SELECT id FROM jobs WHERE status NOT IN (?, ?)",
+                    (JobStatus.COMPLETED.value, JobStatus.FAILED.value),
+                )
+            ]
+        for job_id in ids:
+            self.update(job_id, status=JobStatus.FAILED, error=error)
+        return len(ids)
+
+    def close(self) -> None:
+        with self._lock:
+            self._db.close()

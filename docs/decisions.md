@@ -972,3 +972,73 @@ Windows-only `tensorflow-intel`), and the dev laptop has no Docker or WSL.
 - The image isn't pushed anywhere yet, and nothing is created on AWS. Still
   needed before it's public: HTTPS, file cleanup, upload limits per user and
   a billing alert (decision 030).
+
+---
+
+## 033 — A practice deploy on one EC2 instance, reachable from one IP
+
+**Date:** 2026-12-19 · **Status:** Accepted
+
+**Context.** The Docker image works on Linux (decision 032). The AWS account
+has about $100 of trial credits that expire on 2027-04-27, and the goal
+stays close to $0 after that (decision 030). The API has no persistence,
+per-user limits or file cleanup yet (milestone 4.4), so it shouldn't be
+public.
+
+**Decision.** One `t3.small` (2 GB) in `us-east-2`, running the image with
+Docker. The account's organization only allows EC2 in that region.
+- On first boot, `deploy/aws-ec2/user-data.sh` installs Docker, clones the
+  public repository, builds the image and starts it on port 80.
+- `deploy/aws-ec2/update.sh` redeploys the latest `main`.
+- The security group lets in port 80 from the owner's IP address only, and
+  there's no SSH. Commands run through Systems Manager, using the
+  `fretly-ec2` role.
+- The instance is stopped when not in use.
+
+`deploy/aws-ec2/README.md` has the commands to create, run and remove it.
+
+**Consequences.**
+- Rough cost (not checked against current prices): about $20 a month
+  running, about $1.60 stopped. The credits cover either.
+- Jobs are lost on restart and uploads are never deleted, until 4.4.
+- The public address changes after each stop and start, and there's no
+  HTTPS. Both are fine while only one IP can connect.
+- It isn't meant to be the long-term setup. An instance that's always on
+  costs money every hour. Before the credits end, pay-per-use hosting (such
+  as Lambda with the container image) will be reconsidered, despite the
+  cold start that decision 030 noted against it.
+
+---
+
+## 034 — Keep jobs in SQLite
+
+**Date:** 2026-12-19 · **Status:** Accepted
+
+**Context.** Jobs and the cache of finished results lived in memory, so a
+restart lost them. The practice deploy (decision 033) restarts whenever the
+instance is stopped. Decision 030 proposed SQLite while there's one server.
+
+**Decision.**
+- `app.jobs.JobStore` keeps its methods but stores jobs in
+  `jobs.sqlite3` in the storage folder. Each job is one row: the whole
+  `Job` as JSON, plus the columns used to find it (status, the upload's
+  SHA-256, the settings).
+- The result cache is a query on that table: the latest completed job with
+  the same upload and settings. The separate dictionary is gone.
+- At start-up, jobs that weren't finished are marked failed with
+  `interrupted`, "The server restarted before this job finished", since
+  nothing will run them.
+- The storage folder can be set with `FRETLY_STORAGE_DIR`. The Docker image
+  uses `/data`, and the EC2 deploy mounts a named volume there, so
+  redeploying keeps the jobs.
+- One connection, guarded by a lock, shared by the request handlers and
+  the worker thread. WAL mode. The schema version is in `user_version`, and
+  a newer one is refused rather than misread.
+
+**Consequences.**
+- Jobs and cached results now survive a restart. Records are never deleted
+  yet: cleanup is the next part of 4.4.
+- Storing each job as JSON keeps the table simple; nothing queries inside
+  the results.
+- More than one server would need a shared database (RDS PostgreSQL, as in
+  decision 030). The `JobStore` interface is the place to swap it.
