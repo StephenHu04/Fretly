@@ -220,6 +220,8 @@ uvicorn app.main:app --reload      # http://localhost:8000/docs lists the endpoi
 | GET | `/api/transcriptions/{id}/status` | Just the stage, and whether it's finished |
 | GET | `/api/transcriptions/{id}/result` | The tab, its notes with string and fret, and metrics (409 until done) |
 | POST | `/api/transcriptions/{id}/remake` | A new job from the same recording with other settings, without uploading it again |
+| POST | `/api/profiles` | Store a sound profile (`calibrate.py`'s JSON, form field `file`); returns its `id` |
+| GET | `/api/profiles/{id}` | A stored profile's tuning and calibration details |
 | DELETE | `/api/transcriptions/{id}` | Delete a finished job, its result and its recording (204; 409 while it's running) |
 
 ```bash
@@ -266,8 +268,11 @@ ones, and runs the smoke test against it. So you don't need Docker locally.
   `FRETLY_S3_BUCKET` is set (needs `pip install -e ".[aws]"`).
 - **Limits:** 50 MB and 2 minutes per recording, and 10 unfinished jobs at a
   time (503 `busy` beyond that).
-- **Not yet:** the sound profile can't be used through the API, and there's
-  no limit per user.
+- **Sound profile:** upload one made by `calibrate.py` to `POST /api/profiles`,
+  then pass its `id` as the `profile` field of an upload or remake. It's
+  checked field by field before it's stored, and gives the same tab as
+  `make_tab.py --profile` (decision 037). It doesn't work with `chords` yet.
+- **Not yet:** a limit per user.
 
 ## Checking the results
 

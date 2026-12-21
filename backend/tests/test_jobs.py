@@ -111,3 +111,21 @@ def test_a_full_queue_takes_no_more_jobs() -> None:
         store.add(job("b"), max_unfinished=1)
     store.update("a", status=JobStatus.COMPLETED, result={})
     store.add(job("b"), max_unfinished=1)
+
+
+def test_a_version_1_database_gets_the_profiles_table(tmp_path: Path) -> None:
+    path = tmp_path / "jobs.sqlite3"
+    first = JobStore(path)
+    first.add(job("a"), digest="d1")
+    first.close()
+    db = sqlite3.connect(path)
+    db.execute("DROP TABLE profiles")
+    db.execute("PRAGMA user_version = 1")
+    db.commit()
+    db.close()
+    again = JobStore(path)
+    assert again.get("a") is not None
+    again.add_profile("p" * 64, "{}")
+    assert again.get_profile("p" * 64) == "{}"
+    again.close()
+    assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone()[0] == JobStore.SCHEMA_VERSION

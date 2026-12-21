@@ -196,3 +196,14 @@ def test_unreadable_audio_is_a_value_error(tmp_path: Path) -> None:
     bad.write_bytes(b"not audio")
     with pytest.raises(ValueError, match="skip-preprocess"):
         read_samples(bad)
+
+
+def test_a_saved_profile_reads_back_exactly() -> None:
+    from tab.string_model import Profile
+
+    path = Path(__file__).parents[2] / "samples" / "calibration" / "profile.json"
+    loaded = Profile.load(path)
+    again = Profile.from_json(path.read_text(encoding="utf-8"))
+    assert again.tuning == loaded.tuning and again.model.temperature == loaded.model.temperature
+    assert np.array_equal(again.model.inv_cov, loaded.model.inv_cov)
+    assert np.array_equal(np.isnan(again.model.mean), np.isnan(loaded.model.mean))

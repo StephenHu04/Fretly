@@ -116,7 +116,7 @@ class JobStore:
     beside it. ``":memory:"`` keeps them in memory instead (for tests).
     """
 
-    SCHEMA_VERSION = 1
+    SCHEMA_VERSION = 2  # 2 added the profiles table
 
     def __init__(self, path: Path | str = ":memory:") -> None:
         self._db = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
@@ -124,7 +124,7 @@ class JobStore:
         with self._lock:
             self._db.execute("PRAGMA journal_mode=WAL")
             version = self._db.execute("PRAGMA user_version").fetchone()[0]
-            if version not in (0, self.SCHEMA_VERSION):
+            if version > self.SCHEMA_VERSION:
                 raise RuntimeError(f"{path}: job database version {version}, expected {self.SCHEMA_VERSION}")
             self._db.execute(
                 """CREATE TABLE IF NOT EXISTS jobs (
@@ -137,6 +137,10 @@ class JobStore:
                 )"""
             )
             self._db.execute("CREATE INDEX IF NOT EXISTS jobs_by_upload ON jobs (digest, settings, status)")
+            # Sound profiles by their SHA-256; small, and kept until deleted by hand.
+            self._db.execute(
+                "CREATE TABLE IF NOT EXISTS profiles (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, profile TEXT NOT NULL)"
+            )
             self._db.execute(f"PRAGMA user_version = {self.SCHEMA_VERSION}")
 
     @staticmethod
@@ -215,6 +219,19 @@ class JobStore:
         """The SHA-256 of the job's upload, or None if there's no such job."""
         with self._lock:
             row = self._db.execute("SELECT digest FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        return None if row is None else row[0]
+
+    def add_profile(self, profile_id: str, text: str) -> None:
+        """Store a profile under its ID; storing the same one again changes nothing."""
+        with self._lock:
+            self._db.execute(
+                "INSERT OR IGNORE INTO profiles (id, created_at, profile) VALUES (?, ?, ?)",
+                (profile_id, _now().isoformat(), text),
+            )
+
+    def get_profile(self, profile_id: str) -> str | None:
+        with self._lock:
+            row = self._db.execute("SELECT profile FROM profiles WHERE id = ?", (profile_id,)).fetchone()
         return None if row is None else row[0]
 
     def close(self) -> None:

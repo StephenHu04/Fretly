@@ -285,9 +285,9 @@ def test_settings_reach_the_tab_maker_and_show_on_the_job(
 
     client = client_for(tab_maker=make)
     plain = upload(client, write_tone()).json()
-    assert plain["settings"] == {"max_fret": 24, "style": "balanced", "chords": False}
+    assert plain["settings"] == {"max_fret": 24, "style": "balanced", "chords": False, "profile": None}
     chosen = upload(client, write_tone(), max_fret=19, style="lead", chords="true").json()
-    assert chosen["settings"] == {"max_fret": 19, "style": "lead", "chords": True}
+    assert chosen["settings"] == {"max_fret": 19, "style": "lead", "chords": True, "profile": None}
     assert seen == [TabSettings(), TabSettings(19, "lead", True)]
 
 
@@ -476,7 +476,7 @@ def test_remake_uses_the_kept_recording(
     clip = write_tone()
     heard: list[bytes] = []
 
-    def tab(audio: Path, work_dir: Path, on_stage: Any, predict_fn: Any, settings: TabSettings) -> dict[str, Any]:
+    def tab(audio: Path, work_dir: Path, on_stage: Any, predict_fn: Any, settings: TabSettings, **_: Any) -> dict[str, Any]:
         heard.append(audio.read_bytes())
         return {"tab": settings.style, "notes": []}
 
@@ -487,7 +487,7 @@ def test_remake_uses_the_kept_recording(
     assert response.status_code == 202, response.text
     second = response.json()
     assert second["id"] != first["id"] and second["filename"] == first["filename"]
-    assert second["settings"] == {"max_fret": 19, "style": "lead", "chords": False}  # max_fret as before
+    assert second["settings"] == {"max_fret": 19, "style": "lead", "chords": False, "profile": None}  # max_fret as before
     assert client.get(f"/api/transcriptions/{second['id']}/result").json()["tab"] == "lead"
     assert heard == [clip.read_bytes()] * 2
     assert client.post(url).json()["cached"]  # nothing changed: the first result again
@@ -528,3 +528,80 @@ def test_broken_storage_costs_the_recording_not_the_tab(
         assert response.status_code == 503 and response.json()["error"]["code"] == "storage_unavailable"
     assert client.get(url).status_code == 200  # not half deleted
     assert not job_folders(tmp_path)
+
+
+PROFILE = Path(__file__).parents[2] / "samples" / "calibration" / "profile.json"
+
+
+def add_profile(client: TestClient, content: bytes | None = None) -> Any:
+    body = PROFILE.read_bytes() if content is None else content
+    return client.post("/api/profiles", files={"file": ("profile.json", body, "application/json")})
+
+
+def test_a_profile_is_stored_once_and_reaches_the_tab_maker(
+    client_for: Callable[..., TestClient], write_tone: WriteTone
+) -> None:
+    seen: list[Any] = []
+
+    def make(*_: Any, settings: TabSettings, **extra: Any) -> dict[str, Any]:
+        seen.append((settings.profile, extra.get("profile")))
+        return {"tab": "", "notes": []}
+
+    client = client_for(tab_maker=make)
+    stored = add_profile(client)
+    assert stored.status_code == 201, stored.text
+    profile_id = stored.json()["id"]
+    assert stored.json()["info"]["notes"] == 78 and stored.json()["tuning"] == [64, 59, 55, 50, 45, 40]
+    assert add_profile(client).json()["id"] == profile_id  # the same file: the same ID
+    assert client.get(f"/api/profiles/{profile_id}").json() == stored.json()
+
+    clip = write_tone()
+    job = upload(client, clip, profile=profile_id).json()
+    assert job["settings"]["profile"] == profile_id
+    (used_id, used), = seen
+    assert used_id == profile_id and used.info["notes"] == 78
+    plain = upload(client, clip).json()  # without the profile: a different result, not the cached one
+    assert not plain["cached"] and seen[-1] == (None, None)
+
+    # A remake keeps the profile; "none" removes it.
+    url = f"/api/transcriptions/{job['id']}/remake"
+    assert client.post(url, data={"style": "lead"}).json()["settings"]["profile"] == profile_id
+    assert client.post(url, data={"profile": "none"}).json()["settings"]["profile"] is None
+
+
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        (lambda p: "not json", "isn't JSON"),
+        (lambda p: {**p, "version": 2}, "version 1"),
+        (lambda p: {**p, "tuning": [64, 59, 55, 50, 45, 38]}, "standard tuning"),
+        (lambda p: {**p, "tuning": "EADGBE"}, "tuning"),
+        (lambda p: {**p, "model": {**p["model"], "inv_cov": p["model"]["inv_cov"][:3]}}, "list of 21"),
+        (lambda p: {**p, "model": {**p["model"], "temperature": -1}}, "positive"),
+        (lambda p: {**p, "model": {**p["model"], "coef": [[[True] * 21] * 2] * 6}}, "finite numbers"),
+        (lambda p: {**p, "model": {**p["model"], "coef": [[[1e999] * 21] * 2] * 6}}, "finite numbers"),
+    ],
+)
+def test_bad_profiles_are_refused(
+    client_for: Callable[..., TestClient], change: Callable[[dict[str, Any]], Any], expected: str
+) -> None:
+    import json
+
+    changed = change(json.loads(PROFILE.read_text(encoding="utf-8")))
+    body = changed.encode() if isinstance(changed, str) else json.dumps(changed).encode()
+    response = add_profile(client_for(), body)
+    assert response.status_code == 400 and response.json()["error"]["code"] == "invalid_profile"
+    assert expected in response.json()["error"]["message"]
+
+
+def test_profile_problems_on_upload(client_for: Callable[..., TestClient], write_tone: WriteTone) -> None:
+    client = client_for(tab_maker=fake_tab())
+    assert add_profile(client, b"x" * (300 * 1024)).json()["error"]["code"] == "file_too_large"
+    unknown = upload(client, write_tone(), profile="0" * 64)
+    assert unknown.status_code == 404 and unknown.json()["error"]["code"] == "profile_not_found"
+    bad_id = upload(client, write_tone(), profile="nope")
+    assert bad_id.status_code == 422 and bad_id.json()["error"]["code"] == "invalid_settings"
+    profile_id = add_profile(client).json()["id"]
+    both = upload(client, write_tone(), profile=profile_id, chords="true")
+    assert both.status_code == 422 and "chords" in both.json()["error"]["message"]
+    assert client.get("/api/profiles/nope").status_code == 404

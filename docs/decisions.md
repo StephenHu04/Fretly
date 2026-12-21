@@ -1114,3 +1114,46 @@ cents a month at this size (from memory, not checked against current prices).
 - A remake runs the model again. Keeping the detected notes would avoid that,
   if it turns out to matter.
 - `boto3` is an optional extra (`aws`), installed in the Docker image.
+
+---
+
+## 037 — Sound profiles through the API, stored once and named by ID
+
+**Date:** 2026-12-21 · **Status:** Accepted
+
+**Context.** The sound profile is the biggest gain in accuracy (decision 027),
+but only `make_tab.py` could use it. Through the API it comes from the client,
+so it can't be trusted: a profile is about 20 KB of numbers that go straight
+into matrix arithmetic.
+
+**Decision.**
+- `POST /api/profiles` takes the JSON file `calibrate.py` writes, checks it,
+  and stores it in the job database under its SHA-256, which is its ID.
+  Storing the same file again gives the same ID.
+- `Profile.from_json` checks every field, for the API and `make_tab.py` alike:
+  - the version;
+  - the tuning, which for the API must be standard, as the API's fretboard is;
+  - every array's exact shape;
+  - finite numbers only, with gaps only where the format allows them (`mean`
+    and `scale`);
+  - positive scales and temperature.
+
+  Files over 256 KB are refused.
+- Uploads and remakes take an optional `profile` field with the ID. It's part
+  of the job's settings, so it's also part of the cache key. A remake keeps
+  the profile, and `profile=none` removes it. An unknown ID gives 404;
+  profile together with chords gives 422.
+- The pipeline adds the same two steps as `make_tab.py --profile`: read the
+  converted audio, then pass each note's string probabilities to the
+  optimizer.
+
+**Results.** With the real model, the API's tab was identical to
+`make_tab.py --profile`'s on `no_chord1` and `no_chord4` (`--max-fret 19`).
+The profile changed 2 of 11 positions and 1 of 26 against no profile.
+
+**Consequences.**
+- Profiles are kept until deleted by hand. There's no endpoint for that yet;
+  they're small and hold no audio.
+- The job database is now version 2 (a `profiles` table); version 1 files are
+  upgraded when opened.
+

@@ -184,6 +184,28 @@ class StringModel:
         return cls(mean, scale, np.array(d["coef"], float), np.array(d["inv_cov"], float), float(d["temperature"]))  # type: ignore[arg-type]
 
 
+def _is_int(v: object) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _numbers(value: object, shape: tuple[int, ...], gaps: bool = False) -> np.ndarray:
+    """``value`` as a float array of exactly ``shape``: finite numbers only (None too, as NaN, with ``gaps``)."""
+
+    def check(v: object, dims: tuple[int, ...], where: str) -> None:
+        if dims:
+            if not isinstance(v, list) or len(v) != dims[0]:
+                raise ValueError(f"{where} must be a list of {dims[0]}")
+            for item in v:
+                check(item, dims[1:], where)
+        elif not (gaps and v is None) and not (
+            isinstance(v, int | float) and not isinstance(v, bool) and np.isfinite(v)
+        ):
+            raise ValueError(f"{where} must hold finite numbers")
+
+    check(value, shape, "model values")
+    return np.array([np.nan if v is None else v for v in value] if gaps else value, float)  # type: ignore[union-attr]
+
+
 def _list(a: np.ndarray) -> list[float | None]:
     return [None if not np.isfinite(v) else float(v) for v in a]
 
@@ -245,10 +267,39 @@ class Profile:
 
     @classmethod
     def load(cls, path: Path) -> Profile:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if data.get("version") != PROFILE_VERSION:
-            raise ValueError(f"{path.name} is not a version {PROFILE_VERSION} Fretly profile")
-        return cls(StringModel.from_dict(data["model"]), tuple(data["tuning"]), data.get("info", {}))
+        return cls.from_json(path.read_text(encoding="utf-8"), path.name)
+
+    @classmethod
+    def from_json(cls, text: str, name: str = "the profile") -> Profile:
+        """Read a saved profile, checking every field: it may come from anyone (the API).
+
+        Raises ValueError with a message safe to show.
+        """
+        try:
+            data = json.loads(text)
+        except ValueError:
+            raise ValueError(f"{name} isn't JSON") from None
+        if not isinstance(data, dict) or data.get("version") != PROFILE_VERSION:
+            raise ValueError(f"{name} is not a version {PROFILE_VERSION} Fretly profile")
+        tuning, info, model = data.get("tuning"), data.get("info", {}), data.get("model")
+        if not (isinstance(tuning, list) and tuning and all(_is_int(p) and 0 <= p <= 127 for p in tuning)):
+            raise ValueError(f"{name} has no valid tuning")
+        if not isinstance(info, dict):
+            raise ValueError(f"{name}: info must be an object")
+        if not isinstance(model, dict):
+            raise ValueError(f"{name} has no model")
+        width, strings = FEATURE_COUNT - 1, len(tuning)
+        try:
+            mean = _numbers(model.get("mean"), (FEATURE_COUNT,), gaps=True)
+            scale = _numbers(model.get("scale"), (FEATURE_COUNT,), gaps=True)
+            coef = _numbers(model.get("coef"), (strings, 2, width))
+            inv_cov = _numbers(model.get("inv_cov"), (width, width))
+            temperature = _numbers(model.get("temperature"), ())
+        except ValueError as exc:
+            raise ValueError(f"{name}: {exc}") from None
+        if np.any(scale[np.isfinite(scale)] <= 0) or not 0 < float(temperature) <= 100:
+            raise ValueError(f"{name}: scale and temperature must be positive")
+        return cls(StringModel(mean, scale, coef, inv_cov, float(temperature)), tuple(tuning), info)
 
     def string_probabilities(
         self, samples: np.ndarray, notes: Iterable[NoteEvent], fretboard: Fretboard

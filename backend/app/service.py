@@ -12,6 +12,7 @@ from typing import Any
 
 from app.jobs import JobStatus
 from app.settings import TabSettings
+from pipeline.errors import PipelineError
 from pipeline.preprocess import preprocess_audio
 from pipeline.run import preprocessed_path
 from pipeline.transcribe import PredictFn, transcribe
@@ -20,6 +21,7 @@ from tab.fretboard import Fretboard
 from tab.metrics import measure
 from tab.optimizer import STYLES, assign_optimized
 from tab.render import render_tab
+from tab.string_model import Profile, read_samples
 
 
 def make_tab(
@@ -28,12 +30,15 @@ def make_tab(
     on_stage: Callable[[JobStatus], None],
     predict_fn: PredictFn | None = None,
     settings: TabSettings | None = None,
+    profile: Profile | None = None,
 ) -> dict[str, Any]:
     """Preprocess, transcribe, clean up and place ``audio``; return the result the API serves.
 
     ``predict_fn`` is the model to use (``load_model_predict`` keeps one
     loaded); without it the model is loaded for this call. Raises
     PipelineError (with a safe code and message) from the stage that fails.
+    With ``profile``, strings are also told apart by their sound, as
+    ``make_tab.py --profile`` does (decision 027).
     """
     settings = settings or TabSettings()
     fretboard = Fretboard(max_fret=settings.max_fret)
@@ -47,10 +52,21 @@ def make_tab(
     on_stage(JobStatus.POST_PROCESSING)
     # Filters that assume one note at a time would delete real chord notes.
     off = dict.fromkeys(SINGLE_NOTE_FILTERS, False) if settings.chords else {}
-    cleanup = clean_notes(transcription.notes, fretboard, **off)
+    samples = sound = None
+    if profile is not None:
+        try:
+            samples = read_samples(wav)
+        except ValueError as exc:
+            raise PipelineError("unreadable_audio", "The converted audio couldn't be read.") from exc
+    cleanup = clean_notes(transcription.notes, fretboard, **off, samples=samples)
+    if profile is not None:
+        try:
+            sound = profile.string_probabilities(samples, cleanup.kept, fretboard)
+        except ValueError as exc:
+            raise PipelineError("profile_mismatch", "The sound profile doesn't fit this guitar's tuning.") from exc
 
     on_stage(JobStatus.OPTIMIZING_TAB)
-    assignment = assign_optimized(cleanup.kept, fretboard, STYLES[settings.style], chords=settings.chords)
+    assignment = assign_optimized(cleanup.kept, fretboard, STYLES[settings.style], chords=settings.chords, sound=sound)
     return {
         "tab": render_tab(assignment, fretboard),
         "notes": assignment.notes_to_dicts(),

@@ -38,17 +38,19 @@ from fastapi.responses import JSONResponse, Response
 from app.jobs import Job, JobError, JobStatus, JobStore, QueueFull
 from app.recordings import LocalRecordings, Recordings, RecordingsError, S3Recordings
 from app.service import make_tab
-from app.settings import TabSettings
+from app.settings import PROFILE_ID, TabSettings
 from pipeline.audio_validation import DEFAULT_MAX_FILE_BYTES, SUPPORTED_EXTENSIONS, validate_audio
 from pipeline.errors import PipelineError
 from pipeline.transcribe import PredictFn, load_model_predict
-from tab.fretboard import DEFAULT_MAX_FRET
+from tab.fretboard import DEFAULT_MAX_FRET, STANDARD_TUNING
+from tab.string_model import Profile
 
 log = logging.getLogger(__name__)
 
 UPLOAD_CHUNK_BYTES = 1024 * 1024
 FORM_OVERHEAD_BYTES = 64 * 1024  # room for the form around the file, when checking a request's size
 KEEP_JOBS_FOR = timedelta(days=7)
+MAX_PROFILE_BYTES = 256 * 1024  # a saved profile is about 20 KB
 MAX_UNFINISHED_JOBS = 10
 JOB_FOLDER = re.compile(r"[0-9a-f]{32}")  # JobStore.new_id
 TabMaker = Callable[..., dict[str, Any]]
@@ -171,8 +173,9 @@ def create_app(
         keep_recording(job, audio)
         outcome: dict[str, Any]
         try:
+            extra = {"profile": stored_profile(job.settings.profile)} if job.settings.profile else {}
             result = tab_maker(audio, audio.parent, lambda stage: jobs.update(job_id, status=stage),
-                               predict_fn=predictor(), settings=job.settings)
+                               predict_fn=predictor(), settings=job.settings, **extra)
         except PipelineError as exc:
             outcome = {"status": JobStatus.FAILED, "error": JobError(exc.code, exc.message)}
         except Exception:  # anything unexpected: log it here, show the user only a generic message
@@ -190,6 +193,22 @@ def create_app(
         if job is None:
             raise ApiError(404, "job_not_found", "No transcription with that ID.")
         return job
+
+    def stored_profile(profile_id: str) -> Profile:
+        text = jobs.get_profile(profile_id)
+        if text is None:
+            raise PipelineError("profile_not_found", "That sound profile isn't stored here.")
+        return Profile.from_json(text)  # checked when it was stored
+
+    def check_settings(**chosen: Any) -> TabSettings:
+        """Settings from form fields, with the same codes for every endpoint."""
+        try:
+            settings = TabSettings(**chosen)
+        except ValueError as exc:
+            raise ApiError(422, "invalid_settings", f"{str(exc).capitalize()}.") from None
+        if settings.profile is not None and jobs.get_profile(settings.profile) is None:
+            raise ApiError(404, "profile_not_found", "No sound profile with that ID. Upload it to /api/profiles first.")
+        return settings
 
     def start(job: Job, audio: Path, digest: str) -> dict[str, Any]:
         """Answer a new job from an earlier result, or put it in the queue."""
@@ -217,8 +236,9 @@ def create_app(
         max_fret: Annotated[int, Form(ge=1, le=DEFAULT_MAX_FRET)] = DEFAULT_MAX_FRET,
         style: Annotated[Literal["balanced", "open", "lead"], Form()] = "balanced",
         chords: Annotated[bool, Form()] = False,
+        profile: Annotated[str | None, Form()] = None,
     ) -> dict[str, Any]:
-        settings = TabSettings(max_fret, style, chords)
+        settings = check_settings(max_fret=max_fret, style=style, chords=chords, profile=profile or None)
         suffix = Path(file.filename or "").suffix.lower()
         if suffix not in SUPPORTED_EXTENSIONS:
             allowed = ", ".join(sorted(SUPPORTED_EXTENSIONS))
@@ -254,13 +274,18 @@ def create_app(
         max_fret: Annotated[int | None, Form(ge=1, le=DEFAULT_MAX_FRET)] = None,
         style: Annotated[Literal["balanced", "open", "lead"] | None, Form()] = None,
         chords: Annotated[bool | None, Form()] = None,
+        profile: Annotated[str | None, Form()] = None,
     ) -> dict[str, Any]:
-        """A new job from a finished job's recording. Settings left out stay as they were."""
+        """A new job from a finished job's recording. Settings left out stay as they were;
+        ``profile=none`` removes the profile (an empty field counts as left out)."""
         source = get_job(job_id)
         if not source.status.finished:
             raise ApiError(409, "not_finished", "This job is still running. Try again once it has finished.")
-        chosen = {"max_fret": max_fret, "style": style, "chords": chords}
-        settings = replace(source.settings, **{k: v for k, v in chosen.items() if v is not None})
+        chosen = {"max_fret": max_fret, "style": style, "chords": chords, "profile": profile}
+        changes = {k: v for k, v in chosen.items() if v is not None}
+        if changes.get("profile") == "none":
+            changes["profile"] = None
+        settings = check_settings(**{**source.settings.to_dict(), **changes})
         job = Job(jobs.new_id(), source.filename, source.audio, settings)
         folder = storage / job.id
         folder.mkdir(parents=True)
@@ -276,6 +301,34 @@ def create_app(
             shutil.rmtree(folder, ignore_errors=True)
             raise ApiError(410, "recording_gone", "The recording is no longer kept. Please upload it again.")
         return start(job, audio, digest)
+
+    @app.post("/api/profiles", status_code=201)
+    def create_profile(file: Annotated[UploadFile, File()]) -> dict[str, Any]:
+        """Store a sound profile from ``calibrate.py``; its ID goes in an upload's ``profile`` field."""
+        raw = file.file.read(MAX_PROFILE_BYTES + 1)
+        if len(raw) > MAX_PROFILE_BYTES:
+            raise ApiError(413, "file_too_large", f"A profile can be at most {MAX_PROFILE_BYTES // 1024} KB.")
+        try:
+            text = raw.decode("utf-8")
+            loaded = Profile.from_json(text)
+        except (UnicodeDecodeError, ValueError) as exc:
+            message = str(exc) if isinstance(exc, ValueError) else "the profile isn't UTF-8 text"
+            raise ApiError(400, "invalid_profile", f"{message[0].upper()}{message[1:]}.") from None
+        if loaded.tuning != tuple(STANDARD_TUNING):
+            raise ApiError(400, "invalid_profile", "Only profiles recorded in standard tuning can be used for now.")
+        profile_id = hashlib.sha256(raw).hexdigest()
+        jobs.add_profile(profile_id, text)
+        return profile_summary(profile_id, loaded)
+
+    @app.get("/api/profiles/{profile_id}")
+    def read_profile(profile_id: str) -> dict[str, Any]:
+        text = jobs.get_profile(profile_id) if PROFILE_ID.fullmatch(profile_id) else None
+        if text is None:
+            raise ApiError(404, "profile_not_found", "No sound profile with that ID.")
+        return profile_summary(profile_id, Profile.from_json(text))
+
+    def profile_summary(profile_id: str, profile: Profile) -> dict[str, Any]:
+        return {"id": profile_id, "tuning": list(profile.tuning), "info": dict(profile.info)}
 
     @app.get("/api/transcriptions/{job_id}")
     def read_transcription(job_id: str) -> dict[str, Any]:
