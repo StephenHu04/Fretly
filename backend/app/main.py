@@ -23,7 +23,7 @@ import os
 import re
 import shutil
 import tempfile
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from concurrent.futures import Executor, ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from dataclasses import replace
@@ -33,6 +33,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import FastAPI, File, Form, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 
 from app.jobs import Job, JobError, JobStatus, JobStore, QueueFull
@@ -75,12 +76,15 @@ def create_app(
     keep_jobs_for: timedelta = KEEP_JOBS_FOR,
     max_unfinished_jobs: int = MAX_UNFINISHED_JOBS,
     recordings: Recordings | None = None,
+    cors_origins: Sequence[str] | None = None,
 ) -> FastAPI:
     """Build the app. Tests pass their own storage folder, executor, tab maker and model.
 
     Without ``storage_dir``, uploads and the job database go to
     ``$FRETLY_STORAGE_DIR``, or a ``fretly-jobs`` folder in the system temp folder.
     Recordings are kept there too, or in the S3 bucket ``$FRETLY_S3_BUCKET`` if that's set.
+    Without ``cors_origins``, the web origins allowed to call the API come from
+    ``$FRETLY_CORS_ORIGINS`` (comma-separated); by default there are none.
     """
     storage = storage_dir or Path(os.environ.get("FRETLY_STORAGE_DIR") or Path(tempfile.gettempdir()) / "fretly-jobs")
     storage.mkdir(parents=True, exist_ok=True)
@@ -158,6 +162,11 @@ def create_app(
             if int(length) > max_upload_bytes + FORM_OVERHEAD_BYTES:
                 return _error(413, "file_too_large", too_large)
         return await call_next(request)
+
+    if cors_origins is None:
+        cors_origins = [o.strip() for o in os.environ.get("FRETLY_CORS_ORIGINS", "").split(",") if o.strip()]
+    # Added last, so it runs first: the size check's errors get CORS headers too, and the web app can read them.
+    app.add_middleware(CORSMiddleware, allow_origins=list(cors_origins), allow_methods=["GET", "POST", "DELETE"])
 
     @app.exception_handler(ApiError)
     async def api_error(_: Request, exc: ApiError) -> JSONResponse:

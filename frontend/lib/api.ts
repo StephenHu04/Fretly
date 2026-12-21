@@ -1,0 +1,130 @@
+// Typed calls to the Fretly API (backend/app/main.py). The browser only talks
+// to the API: it never runs the model (decision 038).
+
+export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000").replace(/\/$/, "");
+
+export type Stage =
+  | "pending"
+  | "preprocessing"
+  | "transcribing"
+  | "post_processing"
+  | "optimizing_tab"
+  | "completed"
+  | "failed";
+
+export type Style = "balanced" | "open" | "lead";
+
+export interface Settings {
+  max_fret: number;
+  style: Style;
+  chords: boolean;
+  profile: string | null;
+}
+
+export interface Job {
+  id: string;
+  status: Stage;
+  filename: string;
+  audio: { duration_s: number; format: string } | null;
+  settings: Settings;
+  created_at: string;
+  updated_at: string;
+  cached: boolean;
+  error: { code: string; message: string } | null;
+}
+
+export interface JobStatus {
+  id: string;
+  status: Stage;
+  finished: boolean;
+  updated_at: string;
+}
+
+export interface TabNote {
+  start_s: number;
+  end_s: number;
+  pitch: number;
+  name: string;
+  velocity: number;
+  string: number;
+  fret: number;
+}
+
+export interface TabResult {
+  id: string;
+  tab: string;
+  notes: TabNote[];
+  unplayable: { start_s: number; end_s: number; pitch: number; name: string }[];
+  removed: Record<string, number>;
+  detected: number;
+  metrics: Record<string, number>;
+}
+
+export interface Health {
+  status: string;
+  model_loaded: boolean;
+}
+
+/** An error the API reported, with its stable code and a message safe to show. */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}${path}`, init);
+  } catch {
+    throw new ApiError(0, "unreachable", "Can't reach the Fretly server. Is it running?");
+  }
+  if (response.status === 204) return undefined as T;
+  const body = await response.json().catch(() => null);
+  if (!response.ok) {
+    const error = body?.error;
+    throw new ApiError(
+      response.status,
+      error?.code ?? "http_error",
+      error?.message ?? `The server answered ${response.status}.`,
+    );
+  }
+  return body as T;
+}
+
+function form(fields: Record<string, string | number | boolean | Blob | null | undefined>): FormData {
+  const data = new FormData();
+  for (const [key, value] of Object.entries(fields)) {
+    if (value === null || value === undefined) continue;
+    data.append(key, value instanceof Blob ? value : String(value));
+  }
+  return data;
+}
+
+export const health = () => call<Health>("/api/health");
+
+export function createTranscription(file: File, settings: Partial<Settings> = {}): Promise<Job> {
+  return call<Job>("/api/transcriptions", { method: "POST", body: form({ file, ...settings }) });
+}
+
+export const getJob = (id: string) => call<Job>(`/api/transcriptions/${encodeURIComponent(id)}`);
+
+export const getStatus = (id: string) => call<JobStatus>(`/api/transcriptions/${encodeURIComponent(id)}/status`);
+
+export const getResult = (id: string) => call<TabResult>(`/api/transcriptions/${encodeURIComponent(id)}/result`);
+
+export function remake(id: string, settings: Partial<Settings>): Promise<Job> {
+  return call<Job>(`/api/transcriptions/${encodeURIComponent(id)}/remake`, { method: "POST", body: form(settings) });
+}
+
+export const deleteJob = (id: string) =>
+  call<void>(`/api/transcriptions/${encodeURIComponent(id)}`, { method: "DELETE" });
+
+export function createProfile(file: File): Promise<{ id: string; tuning: number[]; info: Record<string, unknown> }> {
+  return call("/api/profiles", { method: "POST", body: form({ file }) });
+}

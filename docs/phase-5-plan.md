@@ -1,0 +1,64 @@
+# Phase 5 plan: web app and tab editor
+
+**Goal (PROJECT_SPEC.md):** make Fretly usable in a browser. Upload a
+recording, follow its job, see the tab, correct it, save the corrections and
+export it. The browser never runs the model.
+
+**Status:** started 2026-12-21. 5.1 done.
+
+**Approach.**
+- **Stack:** Next.js 16 with TypeScript, as the spec recommends, in
+  `frontend/`. It's built as a static site (`output: "export"`), so it needs
+  no server of its own. It could go on S3 and CloudFront later for close to
+  $0, and the frontend's host is still undecided (decision 030). Decision 038.
+- **The backend does the work.** It keeps the tab logic: rendering, checking
+  corrections, export. The frontend only calls the API, so the command line,
+  the API and the browser can't disagree.
+- **Each milestone works end to end** and has tests: Vitest for the frontend,
+  pytest for any new backend endpoints. CI adds a frontend job: lint, type
+  check, tests and the build.
+
+## Milestones
+
+### 5.1 Skeleton ✅
+- `frontend/`: Next.js, TypeScript, ESLint, Vitest with Testing Library.
+- A typed API client for the endpoints that exist. The API's address comes
+  from `NEXT_PUBLIC_API_URL`.
+- The backend allows the frontend's origin (CORS), set by
+  `FRETLY_CORS_ORIGINS`; none by default.
+- CI: a `frontend` job.
+
+### 5.2 Upload and progress
+- Choose a file (or drop it), hear it before sending, and choose the
+  settings: max fret, style, chords, sound profile.
+- Submit, then show each stage while polling `/status`. Failures show the
+  API's message; a busy server says to try again.
+
+### 5.3 Tab display (alphaTab)
+- The backend also returns the tab as alphaTex, alphaTab's text format, made
+  from the placed notes. Chords share a beat.
+- There's no rhythm yet (no quantization), so every beat has the same length,
+  as in the text tab. That's a known limit, stated in the UI.
+- alphaTab draws it in the browser. The text tab stays as a fallback.
+
+### 5.4 Corrections
+- Click a note to choose another string and fret for it (only positions that
+  play its pitch), or delete a stray note.
+- `PATCH /api/transcriptions/{id}/notes` saves them. The backend checks every
+  position, then remakes the tab text, alphaTex and metrics. The job shows
+  that it was edited.
+
+### 5.5 Export
+- Text tab (`.txt`) and MIDI with each string on its own channel, both made
+  by the backend. PDF through alphaTab's print view if it works well enough.
+
+### 5.6 Playback (if time allows)
+- Play the recording while the current note is highlighted, using the notes'
+  start times.
+- After a reload the recording comes from the backend while it's kept (7
+  days, decision 036).
+- Recording from the microphone is optional.
+
+## Not in Phase 5
+- Accounts, a public deploy, HTTPS (Phase 6).
+- Rhythm quantization: a pipeline change, not a UI one.

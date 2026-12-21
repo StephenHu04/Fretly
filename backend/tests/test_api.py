@@ -605,3 +605,35 @@ def test_profile_problems_on_upload(client_for: Callable[..., TestClient], write
     both = upload(client, write_tone(), profile=profile_id, chords="true")
     assert both.status_code == 422 and "chords" in both.json()["error"]["message"]
     assert client.get("/api/profiles/nope").status_code == 404
+
+
+WEB_APP = "http://localhost:3000"
+
+
+def test_cors_allows_only_the_listed_origins(client_for: Callable[..., TestClient]) -> None:
+    client = client_for(cors_origins=[WEB_APP])
+    allowed = client.get("/api/health", headers={"Origin": WEB_APP})
+    assert allowed.headers["access-control-allow-origin"] == WEB_APP
+    other = client.get("/api/health", headers={"Origin": "https://elsewhere.example"})
+    assert "access-control-allow-origin" not in other.headers
+    preflight = client.options("/api/transcriptions/abc", headers={
+        "Origin": WEB_APP, "Access-Control-Request-Method": "DELETE"})
+    assert preflight.status_code == 200 and "DELETE" in preflight.headers["access-control-allow-methods"]
+
+
+def test_cors_headers_reach_errors_from_the_size_check(client_for: Callable[..., TestClient]) -> None:
+    client = client_for(cors_origins=[WEB_APP], max_upload_bytes=10)
+    response = client.post("/api/transcriptions", content=b"x" * 100_000,
+                           headers={"Origin": WEB_APP, "Content-Type": "application/octet-stream"})
+    assert response.status_code == 413 and response.headers["access-control-allow-origin"] == WEB_APP
+
+
+def test_cors_origins_come_from_the_environment(
+    client_for: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FRETLY_CORS_ORIGINS", f" {WEB_APP} , https://fretly.example ")
+    client = client_for()
+    for origin in (WEB_APP, "https://fretly.example"):
+        assert client.get("/api/health", headers={"Origin": origin}).headers["access-control-allow-origin"] == origin
+    monkeypatch.delenv("FRETLY_CORS_ORIGINS")
+    assert "access-control-allow-origin" not in client_for().get("/api/health", headers={"Origin": WEB_APP}).headers

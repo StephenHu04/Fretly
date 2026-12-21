@@ -21,7 +21,7 @@ measurement, are in [docs/evaluation.md](docs/evaluation.md).
 | 2. Audio → notes (Basic Pitch) | Done |
 | 3. Tablature engine | Done except chords (milestone 3.9), which wait for chord recordings ([plan](docs/phase-3-plan.md)) |
 | 4. API and background jobs | Done: jobs in SQLite, recordings in S3, sound profiles. Saving tab edits waits for Phase 5; Redis and a load test only if needed ([plan](docs/phase-4-plan.md)) |
-| 5. Web app and tab editor | Not started |
+| 5. Web app and tab editor | Started: the Next.js app, its API client and CI ([plan](docs/phase-5-plan.md), [frontend](frontend/README.md)) |
 | 6. Evaluation, polish, deployment | Not started. A practice deploy runs on AWS EC2 ([deploy/aws-ec2](deploy/aws-ec2/README.md), decision 033) |
 
 ## Documents
@@ -30,7 +30,7 @@ measurement, are in [docs/evaluation.md](docs/evaluation.md).
 - [docs/architecture.md](docs/architecture.md): how it fits together now, against the original plan
 - [docs/evaluation.md](docs/evaluation.md): all results, with dates and data
 - [docs/decisions.md](docs/decisions.md): technical decisions and their trade-offs
-- [docs/phase-3-plan.md](docs/phase-3-plan.md), [docs/phase-4-plan.md](docs/phase-4-plan.md): plans for the current phases
+- [docs/phase-3-plan.md](docs/phase-3-plan.md), [docs/phase-4-plan.md](docs/phase-4-plan.md), [docs/phase-5-plan.md](docs/phase-5-plan.md): phase plans
 - [samples/README.md](samples/README.md): the recordings and reference tabs
 
 ## Setup
@@ -233,6 +233,9 @@ curl localhost:8000/api/transcriptions/<id>/result
 
 `GET /api/health` says whether the server is up and the model is loaded.
 
+Browsers may call the API only from the origins in `FRETLY_CORS_ORIGINS`
+(comma-separated; none by default). The web app is in [frontend/](frontend/README.md).
+
 ### Docker
 
 The backend also runs as a Docker image (decision 032): Linux, FFmpeg and
@@ -345,6 +348,8 @@ on real guitar yet:
 
 ## Running tests
 
+The web app's checks are in [frontend/README.md](frontend/README.md). For the backend:
+
 ```bash
 cd backend
 pytest              # fast suite; model inference is mocked
@@ -400,6 +405,9 @@ backend/
   tests/                         pytest suite (fixtures generated at runtime)
   Dockerfile                     the API as a Linux image (decision 032)
   requirements-linux.lock        exact package versions for that image
+frontend/                        the web app: Next.js, static export (decision 038)
+  app/                           pages and components
+  lib/api.ts                     typed client for the API
 samples/                         local recordings (audio files are git-ignored)
 docs/                            evaluation, decisions and phase plans
 PROJECT_SPEC.md                  specification and roadmap

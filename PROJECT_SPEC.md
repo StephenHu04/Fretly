@@ -484,7 +484,7 @@ Acceptance criteria:
 
 Tasks:
 
-- [ ] Create a React/Next.js TypeScript application.
+- [x] Create a React/Next.js TypeScript application.
 - [ ] Build an audio upload interface.
 - [ ] Add audio preview and playback.
 - [ ] Submit transcription jobs.

@@ -1158,3 +1158,44 @@ The profile changed 2 of 11 positions and 1 of 26 against no profile.
 - The job database is now version 2 (a `profiles` table); version 1 files are
   upgraded when opened.
 
+
+---
+
+## 038 — The web app: Next.js built as a static site that only calls the API
+
+**Date:** 2026-12-21 · **Status:** Accepted
+
+**Context.** Phase 5 adds a browser front end. The spec recommends React or
+Next.js with TypeScript. The backend already does all the work, and hosting
+should cost close to nothing (decision 030). The frontend's host isn't chosen
+yet.
+
+**Decision.**
+- `frontend/` is Next.js 16 with TypeScript and the App Router, made with
+  `create-next-app`. It's built with `output: "export"`, which gives plain
+  HTML, CSS and JavaScript files in `out/`. No Node server runs in
+  production, so any static host will do: S3 with CloudFront, or the EC2
+  instance itself.
+- Because the site is static, everything that talks to the API runs in the
+  browser. Server Components only render fixed markup, and there are no API
+  routes or server actions.
+- The browser only calls the API. Tab logic stays in Python, so the command
+  line, the API and the web app can't disagree: rendering, checking
+  corrections, export. `lib/api.ts` is the one typed client. Its errors carry
+  the API's `code` and message, plus `unreachable` when the server can't be
+  reached.
+- The API's address comes from `NEXT_PUBLIC_API_URL`, which is fixed at build
+  time. The backend allows only the origins in `FRETLY_CORS_ORIGINS`, and none
+  by default, so the deployed API stays closed to browsers until it's set.
+- Tests use Vitest with Testing Library and jsdom. Vitest 5 is the current
+  version. jsdom is held at 29, because 30 needs Node 22.22 or newer and
+  Node 22.17 is installed here. CI runs lint, type check, tests and the build
+  on Node 22.
+
+**Consequences.**
+- There's no server-side rendering, so pages load and then fetch. That's fine
+  for a tool behind an upload.
+- A static export can't have dynamic routes that aren't known at build time.
+  So a job page will be `/job?id=…` (a query string) rather than `/jobs/[id]`.
+- Next.js 16 differs from older versions. The scaffold's `AGENTS.md` points
+  to the docs that ship in `node_modules/next/dist/docs/`.
