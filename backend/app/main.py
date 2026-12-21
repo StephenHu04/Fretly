@@ -10,8 +10,8 @@ a background thread, which loads the model once when the server starts
 identical to an earlier finished one (same bytes, by SHA-256, and the same
 settings) is answered from that job's result without running the model. Jobs
 are kept in SQLite in the storage folder, so they survive a restart (decision
-034). A job's files are deleted when it finishes, and the job itself a week
-later (decision 035). Every error has the shape
+034). A job's working files are deleted when it finishes; the job and its
+recording a week later (decisions 035 and 036). Every error has the shape
 ``{"error": {"code": ..., "message": ...}}``.
 """
 
@@ -36,6 +36,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 
 from app.jobs import Job, JobError, JobStatus, JobStore, QueueFull
+from app.recordings import LocalRecordings, Recordings, RecordingsError, S3Recordings
 from app.service import make_tab
 from app.settings import TabSettings
 from pipeline.audio_validation import DEFAULT_MAX_FILE_BYTES, SUPPORTED_EXTENSIONS, validate_audio
@@ -71,11 +72,13 @@ def create_app(
     load_predict: Callable[[], PredictFn] = load_model_predict,
     keep_jobs_for: timedelta = KEEP_JOBS_FOR,
     max_unfinished_jobs: int = MAX_UNFINISHED_JOBS,
+    recordings: Recordings | None = None,
 ) -> FastAPI:
     """Build the app. Tests pass their own storage folder, executor, tab maker and model.
 
     Without ``storage_dir``, uploads and the job database go to
     ``$FRETLY_STORAGE_DIR``, or a ``fretly-jobs`` folder in the system temp folder.
+    Recordings are kept there too, or in the S3 bucket ``$FRETLY_S3_BUCKET`` if that's set.
     """
     storage = storage_dir or Path(os.environ.get("FRETLY_STORAGE_DIR") or Path(tempfile.gettempdir()) / "fretly-jobs")
     storage.mkdir(parents=True, exist_ok=True)
@@ -83,8 +86,24 @@ def create_app(
     state: dict[str, Executor] = {}
     model: dict[str, PredictFn] = {}  # loaded once, used only on the worker thread
 
+    if recordings is None:
+        bucket = os.environ.get("FRETLY_S3_BUCKET")
+        recordings = S3Recordings(bucket) if bucket else LocalRecordings(storage / "recordings")
+
+    def keep_recording(job: Job, audio: Path) -> None:
+        """Keep a job's recording. A failure is only logged: the tab doesn't depend on it."""
+        try:
+            recordings.save(job.recording_name, audio)
+        except RecordingsError:
+            log.exception("job %s: recording not kept", job.id)
+
     def delete_expired() -> None:
-        jobs.delete_finished_before(datetime.now(UTC) - keep_jobs_for)
+        try:
+            for job in jobs.finished_before(datetime.now(UTC) - keep_jobs_for):
+                recordings.delete(job.recording_name)  # first, so a failure is tried again next time
+                jobs.delete(job.id)
+        except RecordingsError:
+            log.exception("expired jobs not deleted")
 
     def recover() -> None:
         """Tidy up after the last run: its unfinished jobs will never finish, and their files aren't needed."""
@@ -130,7 +149,8 @@ def create_app(
     ) -> Response:
         """Refuse a too-large upload from its headers, before the body is read and written to disk."""
         if request.method == "POST":
-            length = request.headers.get("content-length", "")
+            chunked = "transfer-encoding" in request.headers
+            length = request.headers.get("content-length", "" if chunked else "0")  # neither: no body
             if not length.isdecimal():
                 return _error(411, "length_required", "The request needs a Content-Length header.")
             if int(length) > max_upload_bytes + FORM_OVERHEAD_BYTES:
@@ -146,11 +166,13 @@ def create_app(
         fields = ", ".join(".".join(str(p) for p in e["loc"] if p != "body") for e in exc.errors())
         return _error(422, "invalid_request", f"Missing or invalid: {fields}." if fields else "Invalid request.")
 
-    def run_job(job_id: str, audio: Path, settings: TabSettings) -> None:
+    def run_job(job: Job, audio: Path) -> None:
+        job_id = job.id
+        keep_recording(job, audio)
         outcome: dict[str, Any]
         try:
             result = tab_maker(audio, audio.parent, lambda stage: jobs.update(job_id, status=stage),
-                               predict_fn=predictor(), settings=settings)
+                               predict_fn=predictor(), settings=job.settings)
         except PipelineError as exc:
             outcome = {"status": JobStatus.FAILED, "error": JobError(exc.code, exc.message)}
         except Exception:  # anything unexpected: log it here, show the user only a generic message
@@ -168,6 +190,21 @@ def create_app(
         if job is None:
             raise ApiError(404, "job_not_found", "No transcription with that ID.")
         return job
+
+    def start(job: Job, audio: Path, digest: str) -> dict[str, Any]:
+        """Answer a new job from an earlier result, or put it in the queue."""
+        cached = jobs.find_result(digest, job.settings)
+        if cached is not None:
+            keep_recording(job, audio)
+            shutil.rmtree(audio.parent, ignore_errors=True)
+            return jobs.add(replace(job, status=JobStatus.COMPLETED, result=cached, cached=True), digest).to_dict()
+        try:
+            jobs.add(job, digest, max_unfinished=max_unfinished_jobs)
+        except QueueFull:
+            shutil.rmtree(audio.parent, ignore_errors=True)
+            raise ApiError(503, "busy", "Too many recordings are waiting right now. Try again in a minute.") from None
+        state["executor"].submit(run_job, job, audio)
+        return job.to_dict()
 
     @app.get("/api/health")
     def health() -> dict[str, Any]:
@@ -209,19 +246,36 @@ def create_app(
             shutil.rmtree(folder, ignore_errors=True)
             raise
         audio_info = {"duration_s": round(info.duration_s, 3), "format": info.format}
-        digest = sha256.hexdigest()
-        cached = jobs.find_result(digest, settings)
-        job = Job(job_id, Path(file.filename or "").name, audio_info, settings)
-        if cached is not None:
-            shutil.rmtree(folder, ignore_errors=True)
-            return jobs.add(replace(job, status=JobStatus.COMPLETED, result=cached, cached=True), digest).to_dict()
+        return start(Job(job_id, Path(file.filename or "").name, audio_info, settings), audio, sha256.hexdigest())
+
+    @app.post("/api/transcriptions/{job_id}/remake", status_code=202)
+    def remake_transcription(
+        job_id: str,
+        max_fret: Annotated[int | None, Form(ge=1, le=DEFAULT_MAX_FRET)] = None,
+        style: Annotated[Literal["balanced", "open", "lead"] | None, Form()] = None,
+        chords: Annotated[bool | None, Form()] = None,
+    ) -> dict[str, Any]:
+        """A new job from a finished job's recording. Settings left out stay as they were."""
+        source = get_job(job_id)
+        if not source.status.finished:
+            raise ApiError(409, "not_finished", "This job is still running. Try again once it has finished.")
+        chosen = {"max_fret": max_fret, "style": style, "chords": chords}
+        settings = replace(source.settings, **{k: v for k, v in chosen.items() if v is not None})
+        job = Job(jobs.new_id(), source.filename, source.audio, settings)
+        folder = storage / job.id
+        folder.mkdir(parents=True)
+        audio = folder / f"input{Path(source.filename).suffix.lower()}"
         try:
-            jobs.add(job, digest, max_unfinished=max_unfinished_jobs)
-        except QueueFull:
+            found = recordings.fetch(source.recording_name, audio)
+        except RecordingsError:
+            log.exception("job %s: recording not read", job_id)
             shutil.rmtree(folder, ignore_errors=True)
-            raise ApiError(503, "busy", "Too many recordings are waiting right now. Try again in a minute.") from None
-        state["executor"].submit(run_job, job_id, audio, settings)
-        return job.to_dict()
+            raise ApiError(503, "storage_unavailable", "The recording can't be read right now. Try again later.") from None
+        digest = jobs.digest(job_id)
+        if not found or digest is None:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise ApiError(410, "recording_gone", "The recording is no longer kept. Please upload it again.")
+        return start(job, audio, digest)
 
     @app.get("/api/transcriptions/{job_id}")
     def read_transcription(job_id: str) -> dict[str, Any]:
@@ -229,9 +283,15 @@ def create_app(
 
     @app.delete("/api/transcriptions/{job_id}", status_code=204)
     def delete_transcription(job_id: str) -> None:
-        get_job(job_id)
-        if not jobs.delete(job_id):
+        job = get_job(job_id)
+        if not job.status.finished:
             raise ApiError(409, "not_finished", "This job is still running. Delete it once it has finished.")
+        try:
+            recordings.delete(job.recording_name)
+        except RecordingsError:  # keep the job, so the delete can be tried again
+            log.exception("job %s: recording not deleted", job_id)
+            raise ApiError(503, "storage_unavailable", "The recording can't be deleted right now. Try again later.") from None
+        jobs.delete(job_id)
 
     @app.get("/api/transcriptions/{job_id}/status")
     def read_status(job_id: str) -> dict[str, Any]:

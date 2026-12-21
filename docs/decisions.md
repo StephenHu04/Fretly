@@ -1049,7 +1049,7 @@ instance is stopped. Decision 030 proposed SQLite while there's one server.
 
 ## 035 — Delete uploads when their job finishes, and jobs after a week
 
-**Date:** 2026-12-20 · **Status:** Accepted
+**Date:** 2026-12-20 · **Status:** Accepted; the upload itself is now kept for a week (036)
 
 **Context.** Uploads, WAV copies and MIDI files were never deleted, so a
 server's disk would fill up. They're also people's own recordings. Nothing
@@ -1080,3 +1080,37 @@ a browser that uploaded a recording already has it for playback.
   recording.
 - The queue limit is shared, so one person can still fill it. A limit per
   user is needed before the API is public.
+
+---
+
+## 036 — Keep recordings for a week, in S3 on the server
+
+**Date:** 2026-12-20 · **Status:** Accepted
+
+**Context.** Decision 035 deleted each upload when its job finished, so
+trying other settings meant uploading again, and the tab editor planned for
+Phase 5 would have no recording to play on another device. S3 costs a few
+cents a month at this size (from memory, not checked against current prices).
+
+**Decision.**
+- `app/recordings.py` keeps the original upload, one copy per job, behind one
+  interface: a private S3 bucket if `FRETLY_S3_BUCKET` is set, a local folder
+  otherwise. Working files are still deleted when the job finishes.
+- `POST /api/transcriptions/{id}/remake` makes a new job from a kept
+  recording. Settings left out stay as they were. If the recording is gone it
+  answers 410 `recording_gone`.
+- A recording is deleted with its job: by `DELETE`, or after 7 days. The
+  bucket also deletes anything older than 7 days itself, for when the server
+  is stopped.
+- If storage fails while saving, the tab is still made and the error is
+  logged. If it fails while deleting, the job stays, so the delete can be
+  tried again.
+- The server's role can read, write and delete only under `recordings/` in
+  that one bucket. There are no access keys on the server.
+
+**Consequences.**
+- People's recordings are now stored for up to a week, which has to be stated
+  before the API is public.
+- A remake runs the model again. Keeping the detected notes would avoid that,
+  if it turns out to matter.
+- `boto3` is an optional extra (`aws`), installed in the Docker image.

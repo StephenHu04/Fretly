@@ -20,4 +20,7 @@ echo '/swapfile none swap sw 0 0' >> /etc/fstab
 # on which version of update.sh is on GitHub.
 git clone --depth 1 https://github.com/StephenHu04/Fretly.git /opt/fretly
 docker build -t fretly-backend /opt/fretly/backend
-docker run -d --name fretly --restart unless-stopped -p 80:8000 -v fretly-data:/data fretly-backend
+# Settings such as FRETLY_S3_BUCKET (README.md); empty keeps recordings on disk.
+touch /etc/fretly.env
+docker run -d --name fretly --restart unless-stopped -p 80:8000 -v fretly-data:/data \
+  --env-file /etc/fretly.env fretly-backend

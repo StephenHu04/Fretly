@@ -10,6 +10,7 @@ public yet.
 | EC2 instance | tag `Name=fretly-api` | Amazon Linux 2023, 2 GB memory, 20 GB disk, Docker |
 | Security group | `fretly-api` | HTTP (port 80) from the owner's IP only; no SSH |
 | IAM role and instance profile | `fretly-ec2` | `AmazonSSMManagedInstanceCore`, so Systems Manager can run commands on it |
+| S3 bucket | `fretly-recordings-<random>` | Uploaded recordings, private, deleted after 7 days (decision 036). The `fretly-ec2` role can use only its `recordings/` folder |
 | EventBridge schedule | `fretly-nightly-stop` | Stops the instance every night at 23:59 Pacific time (`America/Los_Angeles`, so it follows daylight saving) |
 | IAM role | `fretly-nightly-stop` | Lets the schedule stop instances tagged `Name=fretly-api`, and nothing else (`scheduler-stop-policy.json`) |
 
@@ -45,6 +46,25 @@ aws ec2 run-instances --image-id $AMI --instance-type t3.small --security-group-
   --metadata-options HttpTokens=required,HttpEndpoint=enabled \
   --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=fretly-api},{Key=Project,Value=fretly}]"
 ```
+
+The bucket for recordings, and telling the server to use it (`$ID` as under
+[Commands](#commands)):
+
+```bash
+BUCKET=fretly-recordings-$(openssl rand -hex 5)
+aws s3api create-bucket --bucket $BUCKET --create-bucket-configuration LocationConstraint=us-east-2
+aws s3api put-public-access-block --bucket $BUCKET --public-access-block-configuration \
+  BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+aws s3api put-bucket-lifecycle-configuration --bucket $BUCKET \
+  --lifecycle-configuration file://deploy/aws-ec2/s3-lifecycle.json
+aws iam put-role-policy --role-name fretly-ec2 --policy-name recordings-bucket \
+  --policy-document "$(sed "s/BUCKET/$BUCKET/" deploy/aws-ec2/s3-policy.json)"
+
+aws ssm send-command --instance-ids $ID --document-name AWS-RunShellScript --parameters \
+  "commands=[\"echo FRETLY_S3_BUCKET=$BUCKET > /etc/fretly.env\",\"echo AWS_DEFAULT_REGION=us-east-2 >> /etc/fretly.env\"]"
+```
+
+Then deploy (below): the settings are read when the container is created.
 
 The nightly stop:
 
@@ -91,7 +111,7 @@ aws ec2 start-instances --instance-ids $ID
 
 # Deploy the latest main
 MSYS_NO_PATHCONV=1 aws ssm send-command --instance-ids $ID --document-name AWS-RunShellScript \
-  --parameters 'commands=["bash /opt/fretly/deploy/aws-ec2/update.sh"]' --query Command.CommandId --output text
+  --parameters 'commands=["cd /opt/fretly && git fetch --depth 1 origin main && git reset --hard origin/main && bash deploy/aws-ec2/update.sh"]' --query Command.CommandId --output text
 aws ssm get-command-invocation --instance-id $ID --command-id <command id> \
   --query "[Status,StandardOutputContent]" --output text
 
@@ -117,6 +137,9 @@ aws iam delete-role --role-name fretly-nightly-stop
 aws ec2 terminate-instances --instance-ids $ID   # also deletes its disk
 aws ec2 wait instance-terminated --instance-ids $ID
 aws ec2 delete-security-group --group-name fretly-api
+BUCKET=$(aws s3api list-buckets --query "Buckets[?starts_with(Name,'fretly-recordings-')].Name" --output text)
+aws s3 rb s3://$BUCKET --force                   # deletes the recordings in it too
+aws iam delete-role-policy --role-name fretly-ec2 --policy-name recordings-bucket
 aws iam remove-role-from-instance-profile --instance-profile-name fretly-ec2 --role-name fretly-ec2
 aws iam delete-instance-profile --instance-profile-name fretly-ec2
 aws iam detach-role-policy --role-name fretly-ec2 --policy-arn arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore

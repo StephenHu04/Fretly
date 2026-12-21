@@ -1,7 +1,7 @@
 # Exact versions for Linux (x86_64, Python 3.11): the Docker image (Dockerfile).
 # The same versions as requirements.lock (Windows), without the test tools and
 # the Windows-only packages (tensorflow-intel, colorama). Made 2026-12-16 with:
-#   uv pip compile pyproject.toml --extra transcription --constraint requirements.lock \
+#   uv pip compile pyproject.toml --extra transcription --extra aws --constraint requirements.lock \
 #     --python-version 3.11 --python-platform x86_64-manylinux_2_28 --no-header --no-annotate
 absl-py==2.5.1
 annotated-doc==0.0.7
@@ -10,6 +10,8 @@ anyio==4.16.0
 astunparse==1.6.3
 audioread==3.1.0
 basic-pitch==0.4.0
+boto3==1.45.5
+botocore==1.45.5
 certifi==2026.10.23
 cffi==2.1.1
 charset-normalizer==3.5.2
@@ -28,6 +30,7 @@ h11==0.16.0
 h5py==3.16.0
 idna==3.20
 importlib-resources==7.1.0
+jmespath==1.1.0
 joblib==1.6.0
 keras==2.15.0
 lazy-loader==0.6
@@ -56,10 +59,12 @@ pyasn1-modules==0.4.2
 pycparser==3.12
 pydantic==2.14.4
 pydantic-core==2.50.5
+python-dateutil==4.0.0
 python-multipart==0.0.34
 requests==2.34.2
 requests-oauthlib==2.0.0
 resampy==0.4.2
+s3transfer==0.19.4
 scikit-learn==1.9.1
 scipy==1.17.1
 setuptools==81.0.0
@@ -76,6 +81,7 @@ termcolor==3.3.0
 threadpoolctl==3.8.0
 typing-extensions==4.16.0
 typing-inspection==0.4.5
+tzdata==2026.6
 urllib3==2.8.0
 uvicorn==0.56.0
 werkzeug==3.1.9

@@ -60,6 +60,11 @@ class Job:
     result: dict[str, Any] | None = None
     cached: bool = False  # answered from an earlier identical upload, without running the model
 
+    @property
+    def recording_name(self) -> str:
+        """The name its recording is kept under (``app.recordings``)."""
+        return self.id + Path(self.filename).suffix.lower()
+
     def to_dict(self) -> dict[str, Any]:
         """The job as the API shows it (the result has its own endpoint)."""
         return {
@@ -198,12 +203,19 @@ class JobStore:
                 "DELETE FROM jobs WHERE id = ? AND status IN (?, ?)", (job_id, *_FINISHED)
             ).rowcount == 1
 
-    def delete_finished_before(self, cutoff: datetime) -> int:
-        """Delete the jobs that finished before ``cutoff`` (UTC); returns how many."""
+    def finished_before(self, cutoff: datetime) -> list[Job]:
+        """The jobs that finished before ``cutoff`` (UTC)."""
         with self._lock:
-            return self._db.execute(
-                "DELETE FROM jobs WHERE updated_at < ? AND status IN (?, ?)", (cutoff.isoformat(), *_FINISHED)
-            ).rowcount
+            rows = self._db.execute(
+                "SELECT job FROM jobs WHERE updated_at < ? AND status IN (?, ?)", (cutoff.isoformat(), *_FINISHED)
+            ).fetchall()
+        return [_from_json(row[0]) for row in rows]
+
+    def digest(self, job_id: str) -> str | None:
+        """The SHA-256 of the job's upload, or None if there's no such job."""
+        with self._lock:
+            row = self._db.execute("SELECT digest FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        return None if row is None else row[0]
 
     def close(self) -> None:
         with self._lock:

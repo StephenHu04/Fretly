@@ -9,5 +9,8 @@ git fetch --depth 1 origin main
 git reset --hard origin/main
 docker build -t fretly-backend backend
 docker rm -f fretly 2>/dev/null || true
-docker run -d --name fretly --restart unless-stopped -p 80:8000 -v fretly-data:/data fretly-backend
+# Settings such as FRETLY_S3_BUCKET (README.md); empty keeps recordings on disk.
+touch /etc/fretly.env
+docker run -d --name fretly --restart unless-stopped -p 80:8000 -v fretly-data:/data \
+  --env-file /etc/fretly.env fretly-backend
 docker image prune -f

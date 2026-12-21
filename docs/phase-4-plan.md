@@ -60,12 +60,13 @@ command line and the API always give the same tab.
 - ✅ Jobs survive a restart: SQLite in the storage folder (decision 034).
   The cached results come from the same table, and jobs a restart cut off
   are marked failed (`interrupted`).
-- ✅ Uploads and working files are deleted when their job finishes, and jobs
-  after 7 days; `DELETE /api/transcriptions/{id}` (decision 035).
+- ✅ Working files are deleted when their job finishes, and jobs with their
+  recordings after 7 days; `DELETE /api/transcriptions/{id}` (decision 035).
 - ✅ Limits: 10 unfinished jobs at a time, and oversized requests refused from
   their headers. A limit per user is still needed before the API is public.
-- A storage layer (local disk or S3): not needed while no file outlives its
-  job. Revisit if something has to be kept.
+- ✅ Recordings are kept in a local folder or S3 behind one interface, and
+  `POST /api/transcriptions/{id}/remake` makes a new tab from one with other
+  settings (decision 036).
 - `PATCH /api/transcriptions/{id}/tab` for the editor's corrections (Phase 5).
 
 ### 4.5 Scale, only if needed

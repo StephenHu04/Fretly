@@ -1,0 +1,11 @@
+{
+  "Rules": [
+    {
+      "ID": "delete-recordings-after-7-days",
+      "Status": "Enabled",
+      "Filter": {"Prefix": "recordings/"},
+      "Expiration": {"Days": 7},
+      "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 1}
+    }
+  ]
+}

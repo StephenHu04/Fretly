@@ -88,15 +88,20 @@ def test_only_finished_jobs_can_be_deleted() -> None:
     assert store.get("a") is None
 
 
-def test_old_finished_jobs_expire() -> None:
+def test_old_finished_jobs_are_found() -> None:
     store = JobStore()
     store.add(job("done"))
     store.update("done", status=JobStatus.FAILED, error=JobError("x", "y"))
     store.add(job("busy"))
     now = datetime.now(UTC)
-    assert store.delete_finished_before(now - timedelta(hours=1)) == 0
-    assert store.delete_finished_before(now + timedelta(hours=1)) == 1
-    assert store.get("done") is None and store.get("busy") is not None
+    assert store.finished_before(now - timedelta(hours=1)) == []
+    assert store.finished_before(now + timedelta(hours=1)) == [store.get("done")]
+
+
+def test_digest() -> None:
+    store = JobStore()
+    store.add(job("a"), digest="d1")
+    assert store.digest("a") == "d1" and store.digest("missing") is None
 
 
 def test_a_full_queue_takes_no_more_jobs() -> None:

@@ -28,6 +28,10 @@ transcription = [
     # installs don't (decision 032).
     "setuptools<82",
 ]
+# Keeping recordings in S3 (decision 036). Only the server needs it.
+aws = [
+    "boto3>=1.40,<2",
+]
 dev = [
     "httpx2>=2.18,<3",  # FastAPI's test client
     "pytest>=8,<10",

@@ -219,7 +219,8 @@ uvicorn app.main:app --reload      # http://localhost:8000/docs lists the endpoi
 | GET | `/api/transcriptions/{id}` | The job: status, file name, length, settings, error |
 | GET | `/api/transcriptions/{id}/status` | Just the stage, and whether it's finished |
 | GET | `/api/transcriptions/{id}/result` | The tab, its notes with string and fret, and metrics (409 until done) |
-| DELETE | `/api/transcriptions/{id}` | Delete a finished job and its result (204; 409 while it's running) |
+| POST | `/api/transcriptions/{id}/remake` | A new job from the same recording with other settings, without uploading it again |
+| DELETE | `/api/transcriptions/{id}` | Delete a finished job, its result and its recording (204; 409 while it's running) |
 
 ```bash
 curl -F "file=@clip.m4a" -F max_fret=19 -F style=lead -F chords=true localhost:8000/api/transcriptions
@@ -259,8 +260,10 @@ ones, and runs the smoke test against it. So you don't need Docker locally.
 - **Storage:** jobs and their results are kept in SQLite (`jobs.sqlite3`),
   in a `fretly-jobs` folder in the system temp folder, beside the uploads.
   They survive a restart; a job the restart cut off is marked failed
-  (`interrupted`) (decision 034). An upload is deleted as soon as its job
-  finishes, and the job itself after 7 days (decision 035).
+  (`interrupted`) (decision 034). A job and its recording are deleted
+  after 7 days, and its working files as soon as it finishes (decisions 035
+  and 036). Recordings are kept in the same folder, or in S3 if
+  `FRETLY_S3_BUCKET` is set (needs `pip install -e ".[aws]"`).
 - **Limits:** 50 MB and 2 minutes per recording, and 10 unfinished jobs at a
   time (503 `busy` beyond that).
 - **Not yet:** the sound profile can't be used through the API, and there's
@@ -357,6 +360,7 @@ backend/
   app/main.py                    HTTP API: upload, job status, result
   app/jobs.py                    job stages and the SQLite job store
   app/settings.py                what a client can choose for one job
+  app/recordings.py              keeps uploaded recordings: a local folder or S3
   app/service.py                 the pipeline as one call that reports its stages
   pipeline/errors.py             PipelineError base (stable code + user-safe message)
   pipeline/audio_validation.py   audio inspection and validation

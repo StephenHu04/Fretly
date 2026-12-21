@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from app.jobs import JobStatus
 from app.main import create_app
+from app.recordings import RecordingsError
 from app.settings import TabSettings
 from pipeline.errors import PipelineError
 from tab.optimizer import STYLES
@@ -59,8 +60,13 @@ def client_for(tmp_path: Path) -> Iterator[Callable[..., TestClient]]:
 
 
 def job_folders(tmp_path: Path) -> list[Path]:
-    """Upload folders in the storage folder (the job database sits beside them)."""
-    return [p for p in (tmp_path / "jobs").iterdir() if p.is_dir()]
+    """Upload folders in the storage folder (the job database and the kept recordings sit beside them)."""
+    return [p for p in (tmp_path / "jobs").iterdir() if p.is_dir() and p.name != "recordings"]
+
+
+def kept(tmp_path: Path) -> list[str]:
+    """Names of the recordings kept."""
+    return sorted(p.name for p in (tmp_path / "jobs").glob("recordings/*"))
 
 
 def upload(client: TestClient, path: Path, name: str | None = None, **settings: Any) -> Any:
@@ -409,11 +415,14 @@ def test_a_restart_removes_the_files_of_unfinished_jobs(
     assert job_folders(tmp_path) == [other]
 
 
-def test_delete(client_for: Callable[..., TestClient], write_tone: WriteTone) -> None:
+def test_delete(client_for: Callable[..., TestClient], write_tone: WriteTone, tmp_path: Path) -> None:
     client = client_for(tab_maker=fake_tab())
-    url = f"/api/transcriptions/{upload(client, write_tone()).json()['id']}"
+    job_id = upload(client, write_tone()).json()["id"]
+    url = f"/api/transcriptions/{job_id}"
+    assert kept(tmp_path) == [f"{job_id}.wav"]
     response = client.delete(url)
     assert response.status_code == 204 and response.content == b""
+    assert kept(tmp_path) == []
     for gone in (client.get(url), client.get(f"{url}/result"), client.delete(url)):
         assert gone.status_code == 404 and gone.json()["error"]["code"] == "job_not_found"
 
@@ -427,13 +436,15 @@ def test_an_unfinished_job_cannot_be_deleted(client_for: Callable[..., TestClien
 
 
 def test_old_jobs_are_deleted_by_the_next_upload(
-    client_for: Callable[..., TestClient], write_tone: WriteTone
+    client_for: Callable[..., TestClient], write_tone: WriteTone, tmp_path: Path
 ) -> None:
     client = client_for(tab_maker=fake_tab(), keep_jobs_for=timedelta(seconds=-1))  # expired at once
     clip = write_tone()
     old = upload(client, clip).json()["id"]
-    assert not upload(client, clip).json()["cached"]
+    new = upload(client, clip).json()
+    assert not new["cached"]
     assert client.get(f"/api/transcriptions/{old}").status_code == 404
+    assert kept(tmp_path) == [f"{new['id']}.wav"]
 
 
 def test_a_full_queue_refuses_uploads(
@@ -457,3 +468,63 @@ def test_large_requests_are_refused_from_their_headers(client_for: Callable[...,
     assert large.status_code == 413 and large.json()["error"]["code"] == "file_too_large"
     unknown = client.post(url, content=unread())  # chunked: no length given
     assert unknown.status_code == 411 and unknown.json()["error"]["code"] == "length_required"
+
+
+def test_remake_uses_the_kept_recording(
+    client_for: Callable[..., TestClient], write_tone: WriteTone, tmp_path: Path
+) -> None:
+    clip = write_tone()
+    heard: list[bytes] = []
+
+    def tab(audio: Path, work_dir: Path, on_stage: Any, predict_fn: Any, settings: TabSettings) -> dict[str, Any]:
+        heard.append(audio.read_bytes())
+        return {"tab": settings.style, "notes": []}
+
+    client = client_for(tab_maker=tab)
+    first = upload(client, clip, max_fret=19).json()
+    url = f"/api/transcriptions/{first['id']}/remake"
+    response = client.post(url, data={"style": "lead"})
+    assert response.status_code == 202, response.text
+    second = response.json()
+    assert second["id"] != first["id"] and second["filename"] == first["filename"]
+    assert second["settings"] == {"max_fret": 19, "style": "lead", "chords": False}  # max_fret as before
+    assert client.get(f"/api/transcriptions/{second['id']}/result").json()["tab"] == "lead"
+    assert heard == [clip.read_bytes()] * 2
+    assert client.post(url).json()["cached"]  # nothing changed: the first result again
+
+    # Each job has its own copy, so deleting the first leaves the second usable.
+    client.delete(f"/api/transcriptions/{first['id']}")
+    again = client.post(f"/api/transcriptions/{second['id']}/remake", data={"chords": "true"})
+    assert again.status_code == 202 and len(heard) == 3
+    assert not job_folders(tmp_path)
+
+
+def test_remake_problems(client_for: Callable[..., TestClient], write_tone: WriteTone, tmp_path: Path) -> None:
+    client = client_for(tab_maker=fake_tab())
+    assert client.post("/api/transcriptions/nope/remake").status_code == 404
+    job_id = upload(client, write_tone()).json()["id"]
+    assert client.post(f"/api/transcriptions/{job_id}/remake", data={"max_fret": 99}).status_code == 422
+    (tmp_path / "jobs" / "recordings" / f"{job_id}.wav").unlink()
+    gone = client.post(f"/api/transcriptions/{job_id}/remake", data={"style": "lead"})
+    assert gone.status_code == 410 and gone.json()["error"]["code"] == "recording_gone"
+    waiting = client_for(executor=Never(), tab_maker=fake_tab())
+    running = upload(waiting, write_tone(name="b.wav", duration_s=2.0)).json()["id"]
+    assert waiting.post(f"/api/transcriptions/{running}/remake").json()["error"]["code"] == "not_finished"
+
+
+def test_broken_storage_costs_the_recording_not_the_tab(
+    client_for: Callable[..., TestClient], write_tone: WriteTone, tmp_path: Path
+) -> None:
+    class Broken:
+        def save(self, *_: Any) -> None:
+            raise RecordingsError("down")
+
+        fetch = delete = save
+
+    client = client_for(tab_maker=fake_tab(), recordings=Broken())
+    url = f"/api/transcriptions/{upload(client, write_tone()).json()['id']}"
+    assert client.get(f"{url}/result").json()["tab"] == "e|-0-|"
+    for response in (client.post(f"{url}/remake"), client.delete(url)):
+        assert response.status_code == 503 and response.json()["error"]["code"] == "storage_unavailable"
+    assert client.get(url).status_code == 200  # not half deleted
+    assert not job_folders(tmp_path)
