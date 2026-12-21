@@ -1044,3 +1044,39 @@ instance is stopped. Decision 030 proposed SQLite while there's one server.
   the results.
 - More than one server would need a shared database (RDS PostgreSQL, as in
   decision 030). The `JobStore` interface is the place to swap it.
+
+---
+
+## 035 — Delete uploads when their job finishes, and jobs after a week
+
+**Date:** 2026-12-20 · **Status:** Accepted
+
+**Context.** Uploads, WAV copies and MIDI files were never deleted, so a
+server's disk would fill up. They're also people's own recordings. Nothing
+reads them after the tab is made: the result is in SQLite (decision 034), and
+a browser that uploaded a recording already has it for playback.
+
+**Decision.**
+- A job's folder is deleted just before the job is marked completed or
+  failed. Folders left by a crash are deleted when the server starts.
+- Finished jobs are deleted 7 days after they finish, checked at start-up and
+  on each upload.
+- `DELETE /api/transcriptions/{id}` deletes a finished job. A running one
+  gives 409 `not_finished`: the model can't be stopped halfway.
+- At most 10 jobs can be unfinished; the next upload gets 503 `busy`.
+  Repeated uploads are still answered from earlier results.
+- A POST whose `Content-Length` is over the limit is refused with 413 before
+  its body is read, and one without a length with 411. Before, the whole body
+  was written to a temporary file before its size was checked.
+- Start-up recovery runs when the server starts, not when `app.main` is
+  imported. Importing it, as the tests do, could fail a running local
+  server's jobs.
+
+**Consequences.**
+- The S3 storage planned in decision 030 isn't needed for now, which also
+  keeps the cost down.
+- A tab can't be remade with other settings without uploading again.
+- Deleting a job doesn't delete the results of other jobs made from the same
+  recording.
+- The queue limit is shared, so one person can still fill it. A limit per
+  user is needed before the API is public.

@@ -34,6 +34,9 @@ class JobStatus(StrEnum):
         return self in (JobStatus.COMPLETED, JobStatus.FAILED)
 
 
+_FINISHED = tuple(s.value for s in JobStatus if s.finished)
+
+
 def _now() -> datetime:
     return datetime.now(UTC)
 
@@ -97,6 +100,10 @@ def _settings_key(settings: TabSettings) -> str:
     return json.dumps(settings.to_dict(), sort_keys=True)
 
 
+class QueueFull(Exception):
+    """Too many jobs are waiting or running to take another."""
+
+
 class JobStore:
     """Jobs by ID in one SQLite file, safe to use from the request handlers and the worker thread at once.
 
@@ -131,8 +138,15 @@ class JobStore:
     def new_id() -> str:
         return uuid.uuid4().hex
 
-    def add(self, job: Job, digest: str = "") -> Job:
+    def add(self, job: Job, digest: str = "", max_unfinished: int | None = None) -> Job:
+        """Store a new job. With ``max_unfinished``, raise QueueFull if that many haven't finished."""
         with self._lock:
+            if max_unfinished is not None:
+                unfinished = self._db.execute(
+                    "SELECT COUNT(*) FROM jobs WHERE status NOT IN (?, ?)", _FINISHED
+                ).fetchone()[0]
+                if unfinished >= max_unfinished:
+                    raise QueueFull
             self._db.execute(
                 "INSERT INTO jobs (id, status, digest, settings, updated_at, job) VALUES (?, ?, ?, ?, ?, ?)",
                 (job.id, job.status.value, digest, _settings_key(job.settings), job.updated_at.isoformat(), _to_json(job)),
@@ -171,14 +185,25 @@ class JobStore:
         with self._lock:
             ids = [
                 r[0]
-                for r in self._db.execute(
-                    "SELECT id FROM jobs WHERE status NOT IN (?, ?)",
-                    (JobStatus.COMPLETED.value, JobStatus.FAILED.value),
-                )
+                for r in self._db.execute("SELECT id FROM jobs WHERE status NOT IN (?, ?)", _FINISHED)
             ]
         for job_id in ids:
             self.update(job_id, status=JobStatus.FAILED, error=error)
         return len(ids)
+
+    def delete(self, job_id: str) -> bool:
+        """Delete a finished job; False if there's no such job or it hasn't finished."""
+        with self._lock:
+            return self._db.execute(
+                "DELETE FROM jobs WHERE id = ? AND status IN (?, ?)", (job_id, *_FINISHED)
+            ).rowcount == 1
+
+    def delete_finished_before(self, cutoff: datetime) -> int:
+        """Delete the jobs that finished before ``cutoff`` (UTC); returns how many."""
+        with self._lock:
+            return self._db.execute(
+                "DELETE FROM jobs WHERE updated_at < ? AND status IN (?, ?)", (cutoff.isoformat(), *_FINISHED)
+            ).rowcount
 
     def close(self) -> None:
         with self._lock:

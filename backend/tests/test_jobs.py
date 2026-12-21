@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import sqlite3
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
-from app.jobs import Job, JobError, JobStatus, JobStore
+from app.jobs import Job, JobError, JobStatus, JobStore, QueueFull
 from app.settings import TabSettings
 
 AUDIO = {"duration_s": 2.5, "format": "wav"}
@@ -76,3 +77,32 @@ def test_a_database_from_a_newer_version_is_refused(tmp_path: Path) -> None:
     db.close()
     with pytest.raises(RuntimeError, match="version"):
         JobStore(path)
+
+
+def test_only_finished_jobs_can_be_deleted() -> None:
+    store = JobStore()
+    store.add(job("a"))
+    assert not store.delete("a") and not store.delete("missing")
+    store.update("a", status=JobStatus.COMPLETED, result={"tab": "t"})
+    assert store.delete("a")
+    assert store.get("a") is None
+
+
+def test_old_finished_jobs_expire() -> None:
+    store = JobStore()
+    store.add(job("done"))
+    store.update("done", status=JobStatus.FAILED, error=JobError("x", "y"))
+    store.add(job("busy"))
+    now = datetime.now(UTC)
+    assert store.delete_finished_before(now - timedelta(hours=1)) == 0
+    assert store.delete_finished_before(now + timedelta(hours=1)) == 1
+    assert store.get("done") is None and store.get("busy") is not None
+
+
+def test_a_full_queue_takes_no_more_jobs() -> None:
+    store = JobStore()
+    store.add(job("a"), max_unfinished=1)
+    with pytest.raises(QueueFull):
+        store.add(job("b"), max_unfinished=1)
+    store.update("a", status=JobStatus.COMPLETED, result={})
+    store.add(job("b"), max_unfinished=1)

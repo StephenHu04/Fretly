@@ -60,8 +60,12 @@ command line and the API always give the same tab.
 - ✅ Jobs survive a restart: SQLite in the storage folder (decision 034).
   The cached results come from the same table, and jobs a restart cut off
   are marked failed (`interrupted`).
-- A storage layer for uploads and outputs: local disk now, S3 later.
-- Old uploads and outputs are cleaned up; `DELETE /api/transcriptions/{id}`.
+- ✅ Uploads and working files are deleted when their job finishes, and jobs
+  after 7 days; `DELETE /api/transcriptions/{id}` (decision 035).
+- ✅ Limits: 10 unfinished jobs at a time, and oversized requests refused from
+  their headers. A limit per user is still needed before the API is public.
+- A storage layer (local disk or S3): not needed while no file outlives its
+  job. Revisit if something has to be kept.
 - `PATCH /api/transcriptions/{id}/tab` for the editor's corrections (Phase 5).
 
 ### 4.5 Scale, only if needed

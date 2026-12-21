@@ -4,6 +4,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import Executor, Future
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -383,3 +384,76 @@ def test_the_storage_folder_can_be_set_by_environment(tmp_path: Path, monkeypatc
     monkeypatch.setenv("FRETLY_STORAGE_DIR", str(tmp_path / "data"))
     create_app(executor=RunNow(), load_predict=FakePredict)
     assert (tmp_path / "data" / "jobs.sqlite3").is_file()
+
+
+@pytest.mark.parametrize("error", [None, PipelineError("bad", "Bad."), RuntimeError("boom")])
+def test_a_finished_job_leaves_no_files(
+    client_for: Callable[..., TestClient], write_tone: WriteTone, tmp_path: Path, error: Exception | None
+) -> None:
+    client = client_for(tab_maker=fake_tab(error=error))
+    job_id = upload(client, write_tone()).json()["id"]
+    assert client.get(f"/api/transcriptions/{job_id}/status").json()["finished"]
+    assert not job_folders(tmp_path)
+
+
+def test_a_restart_removes_the_files_of_unfinished_jobs(
+    client_for: Callable[..., TestClient], write_tone: WriteTone, tmp_path: Path
+) -> None:
+    upload(client_for(executor=Never(), tab_maker=fake_tab()), write_tone())
+    assert len(job_folders(tmp_path)) == 1
+    other = tmp_path / "jobs" / "not-a-job"
+    other.mkdir()
+    create_app(storage_dir=tmp_path / "jobs")  # only starting the server tidies up
+    assert len(job_folders(tmp_path)) == 2
+    client_for()
+    assert job_folders(tmp_path) == [other]
+
+
+def test_delete(client_for: Callable[..., TestClient], write_tone: WriteTone) -> None:
+    client = client_for(tab_maker=fake_tab())
+    url = f"/api/transcriptions/{upload(client, write_tone()).json()['id']}"
+    response = client.delete(url)
+    assert response.status_code == 204 and response.content == b""
+    for gone in (client.get(url), client.get(f"{url}/result"), client.delete(url)):
+        assert gone.status_code == 404 and gone.json()["error"]["code"] == "job_not_found"
+
+
+def test_an_unfinished_job_cannot_be_deleted(client_for: Callable[..., TestClient], write_tone: WriteTone) -> None:
+    client = client_for(executor=Never(), tab_maker=fake_tab())
+    url = f"/api/transcriptions/{upload(client, write_tone()).json()['id']}"
+    response = client.delete(url)
+    assert response.status_code == 409 and response.json()["error"]["code"] == "not_finished"
+    assert client.get(url).status_code == 200
+
+
+def test_old_jobs_are_deleted_by_the_next_upload(
+    client_for: Callable[..., TestClient], write_tone: WriteTone
+) -> None:
+    client = client_for(tab_maker=fake_tab(), keep_jobs_for=timedelta(seconds=-1))  # expired at once
+    clip = write_tone()
+    old = upload(client, clip).json()["id"]
+    assert not upload(client, clip).json()["cached"]
+    assert client.get(f"/api/transcriptions/{old}").status_code == 404
+
+
+def test_a_full_queue_refuses_uploads(
+    client_for: Callable[..., TestClient], write_tone: WriteTone, tmp_path: Path
+) -> None:
+    client = client_for(executor=Never(), tab_maker=fake_tab(), max_unfinished_jobs=1)
+    assert upload(client, write_tone()).status_code == 202
+    response = upload(client, write_tone())
+    assert response.status_code == 503 and response.json()["error"]["code"] == "busy"
+    assert len(job_folders(tmp_path)) == 1  # only the first job's
+
+
+def test_large_requests_are_refused_from_their_headers(client_for: Callable[..., TestClient]) -> None:
+    client = client_for(max_upload_bytes=1000)
+
+    def unread() -> Iterator[bytes]:
+        yield b"x"
+
+    url = "/api/transcriptions"
+    large = client.post(url, content=b"", headers={"Content-Length": "10000000"})
+    assert large.status_code == 413 and large.json()["error"]["code"] == "file_too_large"
+    unknown = client.post(url, content=unread())  # chunked: no length given
+    assert unknown.status_code == 411 and unknown.json()["error"]["code"] == "length_required"

@@ -10,7 +10,8 @@ a background thread, which loads the model once when the server starts
 identical to an earlier finished one (same bytes, by SHA-256, and the same
 settings) is answered from that job's result without running the model. Jobs
 are kept in SQLite in the storage folder, so they survive a restart (decision
-034). Every error has the shape
+034). A job's files are deleted when it finishes, and the job itself a week
+later (decision 035). Every error has the shape
 ``{"error": {"code": ..., "message": ...}}``.
 """
 
@@ -19,20 +20,22 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+import re
 import shutil
 import tempfile
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from concurrent.futures import Executor, ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import FastAPI, File, Form, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
-from app.jobs import Job, JobError, JobStatus, JobStore
+from app.jobs import Job, JobError, JobStatus, JobStore, QueueFull
 from app.service import make_tab
 from app.settings import TabSettings
 from pipeline.audio_validation import DEFAULT_MAX_FILE_BYTES, SUPPORTED_EXTENSIONS, validate_audio
@@ -43,6 +46,10 @@ from tab.fretboard import DEFAULT_MAX_FRET
 log = logging.getLogger(__name__)
 
 UPLOAD_CHUNK_BYTES = 1024 * 1024
+FORM_OVERHEAD_BYTES = 64 * 1024  # room for the form around the file, when checking a request's size
+KEEP_JOBS_FOR = timedelta(days=7)
+MAX_UNFINISHED_JOBS = 10
+JOB_FOLDER = re.compile(r"[0-9a-f]{32}")  # JobStore.new_id
 TabMaker = Callable[..., dict[str, Any]]
 
 
@@ -62,6 +69,8 @@ def create_app(
     tab_maker: TabMaker = make_tab,
     max_upload_bytes: int = DEFAULT_MAX_FILE_BYTES,
     load_predict: Callable[[], PredictFn] = load_model_predict,
+    keep_jobs_for: timedelta = KEEP_JOBS_FOR,
+    max_unfinished_jobs: int = MAX_UNFINISHED_JOBS,
 ) -> FastAPI:
     """Build the app. Tests pass their own storage folder, executor, tab maker and model.
 
@@ -71,12 +80,23 @@ def create_app(
     storage = storage_dir or Path(os.environ.get("FRETLY_STORAGE_DIR") or Path(tempfile.gettempdir()) / "fretly-jobs")
     storage.mkdir(parents=True, exist_ok=True)
     jobs = JobStore(storage / "jobs.sqlite3")
-    # Jobs that were running when the server stopped will never finish.
-    interrupted = jobs.fail_unfinished(JobError("interrupted", "The server restarted before this job finished. Please upload the file again."))
-    if interrupted:
-        log.warning("marked %d unfinished job(s) as failed after a restart", interrupted)
     state: dict[str, Executor] = {}
     model: dict[str, PredictFn] = {}  # loaded once, used only on the worker thread
+
+    def delete_expired() -> None:
+        jobs.delete_finished_before(datetime.now(UTC) - keep_jobs_for)
+
+    def recover() -> None:
+        """Tidy up after the last run: its unfinished jobs will never finish, and their files aren't needed."""
+        interrupted = jobs.fail_unfinished(
+            JobError("interrupted", "The server restarted before this job finished. Please upload the file again.")
+        )
+        if interrupted:
+            log.warning("marked %d unfinished job(s) as failed after a restart", interrupted)
+        for folder in storage.iterdir():
+            if folder.is_dir() and JOB_FOLDER.fullmatch(folder.name):
+                shutil.rmtree(folder, ignore_errors=True)
+        delete_expired()
 
     def predictor() -> PredictFn:
         """The loaded model, loading it if needed. A failed load is tried again by the next job."""
@@ -92,6 +112,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        recover()  # here rather than in create_app, so importing this module changes no jobs
         # One worker: the model is heavy, and jobs run in the order they came in.
         state["executor"] = executor or ThreadPoolExecutor(max_workers=1, thread_name_prefix="fretly-job")
         state["executor"].submit(warm_up)  # first in the queue, so jobs wait for it rather than loading it again
@@ -100,6 +121,21 @@ def create_app(
         jobs.close()
 
     app = FastAPI(title="Fretly", summary="Guitar recordings to tablature", lifespan=lifespan)
+
+    too_large = f"Audio file exceeds the {max_upload_bytes / (1024 * 1024):g} MB limit."
+
+    @app.middleware("http")
+    async def refuse_large_requests(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        """Refuse a too-large upload from its headers, before the body is read and written to disk."""
+        if request.method == "POST":
+            length = request.headers.get("content-length", "")
+            if not length.isdecimal():
+                return _error(411, "length_required", "The request needs a Content-Length header.")
+            if int(length) > max_upload_bytes + FORM_OVERHEAD_BYTES:
+                return _error(413, "file_too_large", too_large)
+        return await call_next(request)
 
     @app.exception_handler(ApiError)
     async def api_error(_: Request, exc: ApiError) -> JSONResponse:
@@ -111,17 +147,21 @@ def create_app(
         return _error(422, "invalid_request", f"Missing or invalid: {fields}." if fields else "Invalid request.")
 
     def run_job(job_id: str, audio: Path, settings: TabSettings) -> None:
+        outcome: dict[str, Any]
         try:
             result = tab_maker(audio, audio.parent, lambda stage: jobs.update(job_id, status=stage),
                                predict_fn=predictor(), settings=settings)
         except PipelineError as exc:
-            jobs.update(job_id, status=JobStatus.FAILED, error=JobError(exc.code, exc.message))
+            outcome = {"status": JobStatus.FAILED, "error": JobError(exc.code, exc.message)}
         except Exception:  # anything unexpected: log it here, show the user only a generic message
             log.exception("job %s failed", job_id)
-            jobs.update(job_id, status=JobStatus.FAILED,
-                        error=JobError("internal_error", "Something went wrong while making the tab."))
+            outcome = {"status": JobStatus.FAILED,
+                       "error": JobError("internal_error", "Something went wrong while making the tab.")}
         else:
-            jobs.update(job_id, status=JobStatus.COMPLETED, result=result)
+            outcome = {"status": JobStatus.COMPLETED, "result": result}
+        # Before the job counts as finished, so a finished job never has files left.
+        shutil.rmtree(audio.parent, ignore_errors=True)
+        jobs.update(job_id, **outcome)
 
     def get_job(job_id: str) -> Job:
         job = jobs.get(job_id)
@@ -146,6 +186,7 @@ def create_app(
         if suffix not in SUPPORTED_EXTENSIONS:
             allowed = ", ".join(sorted(SUPPORTED_EXTENSIONS))
             raise ApiError(400, "unsupported_extension", f"Unsupported file type. Allowed: {allowed}.")
+        delete_expired()
         job_id = jobs.new_id()
         folder = storage / job_id
         folder.mkdir(parents=True)
@@ -158,8 +199,7 @@ def create_app(
                     sha256.update(chunk)
                     size += len(chunk)
                     if size > max_upload_bytes:
-                        raise ApiError(413, "file_too_large",
-                                       f"Audio file exceeds the {max_upload_bytes / (1024 * 1024):g} MB limit.")
+                        raise ApiError(413, "file_too_large", too_large)
                     out.write(chunk)
             info = validate_audio(audio)
         except PipelineError as exc:
@@ -173,15 +213,25 @@ def create_app(
         cached = jobs.find_result(digest, settings)
         job = Job(job_id, Path(file.filename or "").name, audio_info, settings)
         if cached is not None:
-            shutil.rmtree(folder, ignore_errors=True)  # the earlier job's files already cover it
+            shutil.rmtree(folder, ignore_errors=True)
             return jobs.add(replace(job, status=JobStatus.COMPLETED, result=cached, cached=True), digest).to_dict()
-        jobs.add(job, digest)
+        try:
+            jobs.add(job, digest, max_unfinished=max_unfinished_jobs)
+        except QueueFull:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise ApiError(503, "busy", "Too many recordings are waiting right now. Try again in a minute.") from None
         state["executor"].submit(run_job, job_id, audio, settings)
         return job.to_dict()
 
     @app.get("/api/transcriptions/{job_id}")
     def read_transcription(job_id: str) -> dict[str, Any]:
         return get_job(job_id).to_dict()
+
+    @app.delete("/api/transcriptions/{job_id}", status_code=204)
+    def delete_transcription(job_id: str) -> None:
+        get_job(job_id)
+        if not jobs.delete(job_id):
+            raise ApiError(409, "not_finished", "This job is still running. Delete it once it has finished.")
 
     @app.get("/api/transcriptions/{job_id}/status")
     def read_status(job_id: str) -> dict[str, Any]:
