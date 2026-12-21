@@ -20,13 +20,14 @@ measurement, are in [docs/evaluation.md](docs/evaluation.md).
 | 1. Environment, audio inspection | Done |
 | 2. Audio → notes (Basic Pitch) | Done |
 | 3. Tablature engine | Done except chords (milestone 3.9), which wait for chord recordings ([plan](docs/phase-3-plan.md)) |
-| 4. API and background jobs | In progress: a local API works ([plan](docs/phase-4-plan.md)) |
+| 4. API and background jobs | Done: jobs in SQLite, recordings in S3, sound profiles. Saving tab edits waits for Phase 5; Redis and a load test only if needed ([plan](docs/phase-4-plan.md)) |
 | 5. Web app and tab editor | Not started |
 | 6. Evaluation, polish, deployment | Not started. A practice deploy runs on AWS EC2 ([deploy/aws-ec2](deploy/aws-ec2/README.md), decision 033) |
 
 ## Documents
 
 - [PROJECT_SPEC.md](PROJECT_SPEC.md): the specification and roadmap
+- [docs/architecture.md](docs/architecture.md): how it fits together now, against the original plan
 - [docs/evaluation.md](docs/evaluation.md): all results, with dates and data
 - [docs/decisions.md](docs/decisions.md): technical decisions and their trade-offs
 - [docs/phase-3-plan.md](docs/phase-3-plan.md), [docs/phase-4-plan.md](docs/phase-4-plan.md): plans for the current phases

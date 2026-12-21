@@ -6,7 +6,9 @@ and the result; failures give safe, useful messages.
 
 **Status:** started 2026-12-07, while milestone 3.9 (chords) waits for chord
 recordings. 4.1 done 2026-12-07; 4.2 done 2026-12-09; 4.3 done
-2026-12-10, with the sound profile 2026-12-21; 4.4 started 2026-12-19.
+2026-12-10, with the sound profile 2026-12-21; 4.4 done 2026-12-21 except
+saving the editor's corrections, which comes with Phase 5. 4.5 only if needed.
+How it fits together: [architecture.md](architecture.md).
 
 **Approach.** Start with the simplest setup that works on one machine, as the
 spec asks: FastAPI, a background thread, jobs in memory and files on local
@@ -57,7 +59,7 @@ command line and the API always give the same tab.
   `make_tab.py --profile` gave identical tabs on `no_chord1` and `no_chord4`.
   It doesn't work with chords yet.
 
-### 4.4 Persistence and storage (in progress)
+### 4.4 Persistence and storage ✅ (the editor's part comes with Phase 5)
 - ✅ Jobs survive a restart: SQLite in the storage folder (decision 034).
   The cached results come from the same table, and jobs a restart cut off
   are marked failed (`interrupted`).

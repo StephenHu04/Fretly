@@ -120,7 +120,8 @@ check that messages don't leak paths.
 
 ## 007 — Defer Redis, PostgreSQL and S3 until a milestone needs them
 
-**Date:** 2026-11-13 · **Status:** Accepted
+**Date:** 2026-11-13 · **Status:** Accepted. Since then: SQLite instead of
+PostgreSQL (034), S3 for recordings (036); Redis still not needed
 
 **Context.** The architecture diagram shows the full production stack. The spec
 says not to add infrastructure before it's useful.

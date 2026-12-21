@@ -57,7 +57,8 @@ YouTube ingestion should be considered only after the upload workflow works and 
 
 # 2. High-level system architecture
 
-The system has five logical layers.
+The system has five logical layers. This is the plan; what's built so far,
+and where it differs, is in [docs/architecture.md](docs/architecture.md).
 
 ```mermaid
 flowchart LR
@@ -458,8 +459,10 @@ Tasks:
 - [x] Wrap the working pipeline in a background task.
 - [x] Add job state transitions and error handling.
 - [ ] Add Redis and Celery or RQ when needed.
-- [ ] Add PostgreSQL persistence when job metadata needs to survive restarts.
-- [ ] Add local object storage or a clear storage abstraction.
+- [x] Add PostgreSQL persistence when job metadata needs to survive restarts.
+      (SQLite while there's one server, [decision 034](docs/decisions.md).)
+- [x] Add local object storage or a clear storage abstraction. (Recordings in a
+      local folder or S3, [decision 036](docs/decisions.md).)
 - [x] Add progress delivery through SSE, WebSockets, or polling. (Polling for now.)
 - [x] Load the model once per worker process, not once per job (if the
       Phase 2 benchmark shows cold start dominates).
