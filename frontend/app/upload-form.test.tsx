@@ -118,3 +118,53 @@ it("stores a sound profile, sends its ID, and turns chords off", async () => {
   expect(body.get("profile")).toBe(PROFILE_ID);
   expect(body.get("chords")).toBe("false");
 });
+
+it("takes a file dropped on the box", async () => {
+  await renderForm();
+  const box = screen.getByText("Choose a recording").closest("label")!;
+  fireEvent.dragOver(box);
+  fireEvent.drop(box, { dataTransfer: { files: [audio("dropped.wav")] } });
+  expect(screen.getByText("dropped.wav")).toBeDefined();
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Make the tab" }).disabled).toBe(false);
+});
+
+it("refuses a recording over the length limit once the player knows its length", async () => {
+  const user = userEvent.setup();
+  await user.upload(await renderForm(), audio());
+  const player = document.querySelector("audio")!;
+  Object.defineProperty(player, "duration", { value: 130.4 });
+  fireEvent.loadedMetadata(player);
+  expect(screen.getByRole("alert").textContent).toMatch(/130 s long. The limit is 120 s/);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Make the tab" }).disabled).toBe(true);
+});
+
+it("shows why a profile was refused, and keeps none", async () => {
+  serve(Response.json({ error: { code: "invalid_profile", message: "Only standard tuning for now." } }, { status: 400 }));
+  const user = userEvent.setup();
+  await renderForm();
+  await user.upload(screen.getByLabelText("Sound profile"), new File(["{}"], "drop-d.json", { type: "application/json" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("Only standard tuning for now.");
+  expect(screen.queryByText("drop-d.json")).toBeNull();
+  expect(JSON.parse(localStorage.getItem("fretly.settings")!).profile).toBeNull();
+});
+
+it("can remove the saved profile, which allows chords again", async () => {
+  localStorage.setItem("fretly.settings", JSON.stringify({ profile: { id: PROFILE_ID, name: "mine.json" } }));
+  const user = userEvent.setup();
+  await renderForm();
+  expect(screen.getByLabelText<HTMLInputElement>(/Chords/).disabled).toBe(true);
+  await user.click(screen.getByRole("button", { name: "Remove" }));
+  expect(screen.queryByText("mine.json")).toBeNull();
+  expect(screen.getByLabelText<HTMLInputElement>(/Chords/).disabled).toBe(false);
+  expect(screen.getByLabelText("Sound profile")).toBeDefined();
+});
+
+it("puts the fret box back to the last valid fret when left half-typed", async () => {
+  const user = userEvent.setup();
+  await renderForm();
+  const fret = screen.getByLabelText<HTMLInputElement>("Highest fret on your guitar");
+  await user.clear(fret);
+  await user.type(fret, "30"); // over the limit: not used
+  await user.tab();
+  expect(fret.value).toBe("3"); // "3" was valid on the way to "30"
+});

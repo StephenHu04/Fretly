@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError, API_URL, createTranscription, deleteJob, getStatus, health } from "./api";
+import { ApiError, API_URL, createTranscription, deleteJob, getStatus, health, remake } from "./api";
 
 function answer(status: number, body?: unknown) {
   return vi.fn(async () => new Response(body === undefined ? null : JSON.stringify(body), { status }));
@@ -51,4 +51,14 @@ describe("api", () => {
     vi.stubGlobal("fetch", answer(204));
     await expect(deleteJob("j1")).resolves.toBeUndefined();
   });
+});
+
+it("remakes a job with only the settings given", async () => {
+  const fetch = vi.fn(async () => Response.json({ id: "j2" }, { status: 202 }));
+  vi.stubGlobal("fetch", fetch);
+  await expect(remake("j1", { style: "lead", profile: null })).resolves.toEqual({ id: "j2" });
+  const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+  expect(url).toBe(`${API_URL}/api/transcriptions/j1/remake`);
+  const body = init.body as FormData;
+  expect([...body.keys()]).toEqual(["style"]); // null means "leave it", so it isn't sent
 });

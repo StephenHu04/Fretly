@@ -106,3 +106,63 @@ def test_a_broken_install_names_what_is_missing() -> None:
     assert missing.message == "Basic Pitch is not installed; see README for setup."
     broken = model_import_error(ModuleNotFoundError("No module named 'pkg_resources'", name="pkg_resources"))
     assert broken.code == "model_unavailable" and "'pkg_resources'" in broken.message
+
+
+def fake_basic_pitch(monkeypatch: pytest.MonkeyPatch, model: Any) -> FakePredict:
+    """Basic Pitch's inference module, without TensorFlow."""
+    import types
+
+    predict = FakePredict()
+    inference = types.ModuleType("basic_pitch.inference")
+    inference.predict = predict  # type: ignore[attr-defined]
+    inference.ICASSP_2022_MODEL_PATH = "icassp-2022"  # type: ignore[attr-defined]
+    inference.Model = model  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "basic_pitch", types.ModuleType("basic_pitch"))
+    monkeypatch.setitem(sys.modules, "basic_pitch.inference", inference)
+    return predict
+
+
+def test_the_loaded_model_is_reused_by_each_call(
+    write_tone: WriteTone, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pipeline.transcribe import load_model_predict
+
+    loaded: list[str] = []
+
+    class Model:
+        def __init__(self, path: str) -> None:
+            loaded.append(path)
+
+    fake = fake_basic_pitch(monkeypatch, Model)
+    predict = load_model_predict()
+    for name in ("a.mid", "b.mid"):
+        transcribe(write_tone(), tmp_path / name, predict_fn=predict)
+    assert loaded == ["icassp-2022"]  # built once
+    assert isinstance(fake.kwargs["model_or_model_path"], Model)
+
+
+def test_a_model_that_will_not_load_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    from pipeline.transcribe import load_model_predict
+
+    def broken(path: str) -> None:
+        raise OSError("model file missing at C:/internal")
+
+    fake_basic_pitch(monkeypatch, broken)
+    with pytest.raises(TranscriptionError) as exc:
+        load_model_predict()
+    assert exc.value.code == "model_unavailable" and "internal" not in exc.value.message
+
+
+def test_a_transcription_error_from_the_model_keeps_its_code(write_tone: WriteTone, tmp_path: Path) -> None:
+    fake = FakePredict(error=TranscriptionError("model_unavailable", "Not loaded."))
+    with pytest.raises(TranscriptionError) as exc:
+        transcribe(write_tone(), tmp_path / "x.mid", predict_fn=fake)
+    assert exc.value.code == "model_unavailable"
+
+
+def test_midi_that_cannot_be_written_is_reported(write_tone: WriteTone, tmp_path: Path) -> None:
+    blocked = tmp_path / "taken.mid"
+    blocked.mkdir()  # a folder where the MIDI file should go
+    with pytest.raises(TranscriptionError) as exc:
+        transcribe(write_tone(), blocked, predict_fn=FakePredict())
+    assert exc.value.code == "midi_write_failed"

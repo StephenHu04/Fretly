@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from app.jobs import JobStatus
 from app.main import create_app
-from app.recordings import RecordingsError
+from app.recordings import LocalRecordings, RecordingsError
 from app.settings import TabSettings
 from pipeline.errors import PipelineError
 from tab.optimizer import STYLES
@@ -363,6 +363,74 @@ def test_the_smoke_test_upload_is_one_the_api_accepts(client_for: Callable[..., 
     assert [n["pitch"] for n in result["notes"]] == [TONE_PITCH]
 
 
+
+def smoke_test_against(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> Any:
+    """scripts/smoke_test_api.py with its HTTP calls sent to ``client`` instead of the network."""
+    from urllib.parse import urlsplit
+
+    from scripts import smoke_test_api
+
+    def request(url: str, data: bytes | None = None, content_type: str | None = None) -> Any:
+        path = urlsplit(url).path
+        if data is None:
+            return client.get(path).json()
+        return client.post(path, content=data, headers={"Content-Type": content_type or ""}).json()
+
+    monkeypatch.setattr(smoke_test_api, "request", request)
+    return smoke_test_api
+
+
+@pytest.mark.ffmpeg
+@pytest.mark.parametrize(("pitch", "code", "says"), [(57, 0, "OK: found pitch 57"), (60, 1, "FAIL: expected pitch 57")])
+def test_the_smoke_test_passes_only_when_it_hears_its_tone(
+    client_for: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    pitch: int, code: int, says: str,
+) -> None:
+    from pipeline.audio_validation import ffprobe_available
+
+    if not ffprobe_available():
+        pytest.skip("ffmpeg not on PATH")
+    client = client_for(load_predict=lambda: FakePredict([(0.0, 1.0, pitch, 0.8, None)]))
+    smoke = smoke_test_against(client, monkeypatch)
+    assert smoke.main(["http://api.test", "--timeout", "5"]) == code
+    assert says in capsys.readouterr().out
+
+
+@pytest.mark.ffmpeg
+def test_the_smoke_test_fails_when_the_job_fails(
+    client_for: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from pipeline.audio_validation import ffprobe_available
+
+    if not ffprobe_available():
+        pytest.skip("ffmpeg not on PATH")
+    client = client_for(tab_maker=fake_tab(error=PipelineError("no_notes", "No notes.")))
+    smoke = smoke_test_against(client, monkeypatch)
+    assert smoke.main(["http://api.test", "--timeout", "5"]) == 1
+    assert "FAIL: job failed" in capsys.readouterr().out
+
+
+def test_the_smoke_test_waits_for_the_server_then_gives_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    import urllib.error
+
+    from scripts import smoke_test_api
+
+    clock = iter(range(0, 100, 10))  # each look at the clock is 10 s later
+    monkeypatch.setattr(smoke_test_api.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(smoke_test_api.time, "sleep", lambda _: None)
+    answers: list[Any] = [urllib.error.URLError("refused"), None, "up"]
+
+    def check() -> Any:
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    assert smoke_test_api.wait_for(check, 100, "the server") == "up"  # an error and a "no" are both retried
+    with pytest.raises(SystemExit, match="timed out after 15 s waiting for the server"):
+        smoke_test_api.wait_for(lambda: None, 15, "the server")
+
+
 class Never(Executor):
     """Accepts jobs and never runs them, like a server stopped mid-job."""
 
@@ -446,6 +514,30 @@ def test_old_jobs_are_deleted_by_the_next_upload(
     assert client.get(f"/api/transcriptions/{old}").status_code == 404
     assert kept(tmp_path) == [f"{new['id']}.wav"]
 
+
+
+def test_an_expired_job_stays_if_its_recording_cannot_be_deleted(
+    client_for: Callable[..., TestClient], write_tone: WriteTone, tmp_path: Path
+) -> None:
+    class Stuck(LocalRecordings):
+        def delete(self, name: str) -> None:
+            raise RecordingsError(f"can't delete {name}")
+
+    client = client_for(tab_maker=fake_tab(), keep_jobs_for=timedelta(seconds=-1),
+                        recordings=Stuck(tmp_path / "jobs" / "recordings"))
+    old = upload(client, write_tone()).json()["id"]
+    upload(client, write_tone(duration_s=2.0))  # the next upload tries to delete the expired one
+    assert client.get(f"/api/transcriptions/{old}").status_code == 200  # kept, to be tried again
+
+
+def test_a_file_over_the_limit_is_refused_while_it_streams(
+    client_for: Callable[..., TestClient], tmp_path: Path
+) -> None:
+    """Small enough for the header check (the form's allowance), too big once counted."""
+    client = client_for(tab_maker=fake_tab(), max_upload_bytes=1000)
+    response = client.post("/api/transcriptions", files={"file": ("big.wav", b"x" * 5000, "audio/wav")})
+    assert response.status_code == 413 and response.json()["error"]["code"] == "file_too_large"
+    assert job_folders(tmp_path) == []  # the partial upload was removed
 
 def test_a_full_queue_refuses_uploads(
     client_for: Callable[..., TestClient], write_tone: WriteTone, tmp_path: Path

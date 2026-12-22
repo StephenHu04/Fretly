@@ -171,3 +171,35 @@ def test_m4a_without_ffprobe_says_ffmpeg_is_needed(tmp_path: Path, monkeypatch: 
         validate_audio(path)
     assert exc.value.code == "ffprobe_missing"
     assert "M4A" in exc.value.message
+
+
+def test_cli_text_output(write_tone: WriteTone, capsys: pytest.CaptureFixture[str]) -> None:
+    from scripts.inspect_audio import main
+
+    assert main([str(write_tone(duration_s=1.0))]) == 0
+    out = capsys.readouterr().out
+    assert "sample_rate: 44100" in out
+    assert "duration_s: 1.000" in out  # floats to three places
+
+
+def test_cli_ffprobe_section(
+    write_tone: WriteTone, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts import inspect_audio
+
+    path = str(write_tone())
+    monkeypatch.setattr(inspect_audio, "ffprobe_available", lambda: False)
+    inspect_audio.main([path, "--json", "--ffprobe"])
+    assert json.loads(capsys.readouterr().out)["ffprobe"] == {"error": "ffprobe is not installed."}
+
+    def refuses(_: str) -> None:
+        raise AudioValidationError("probe_failed", "ffprobe couldn't read it.")
+
+    monkeypatch.setattr(inspect_audio, "ffprobe_available", lambda: True)
+    monkeypatch.setattr(inspect_audio, "probe_with_ffprobe", refuses)
+    inspect_audio.main([path, "--json", "--ffprobe"])
+    assert json.loads(capsys.readouterr().out)["ffprobe"]["error_code"] == "probe_failed"
+
+    monkeypatch.setattr(inspect_audio, "probe_with_ffprobe", lambda _: {"sample_rate": 44100})
+    inspect_audio.main([path, "--json", "--ffprobe"])
+    assert json.loads(capsys.readouterr().out)["ffprobe"] == {"sample_rate": 44100}

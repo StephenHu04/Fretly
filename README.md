@@ -355,6 +355,7 @@ The web app's checks, and the browser tests that run it against the real API
 cd backend
 pytest              # fast suite; model inference is mocked
 pytest -m model     # real Basic Pitch inference (requires basic-pitch installed)
+pytest --cov        # with coverage: which lines the tests run, file by file
 ```
 
 The FFmpeg tests are skipped automatically when FFmpeg isn't installed.

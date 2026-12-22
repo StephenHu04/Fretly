@@ -8,5 +8,10 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: ["./vitest.setup.ts"],
     include: ["app/**/*.test.{ts,tsx}", "lib/**/*.test.ts"], // e2e/ is Playwright's
+    coverage: {
+      include: ["app/**", "lib/**"],
+      exclude: ["**/*.test.{ts,tsx}"],
+      reporter: ["text", "html"], // html in coverage/
+    },
   },
 });

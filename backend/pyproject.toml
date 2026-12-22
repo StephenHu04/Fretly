@@ -35,6 +35,7 @@ aws = [
 dev = [
     "httpx2>=2.18,<3",  # FastAPI's test client
     "pytest>=8,<10",
+    "pytest-cov>=7,<8",  # coverage: pytest --cov
     "ruff>=0.17,<0.18",
 ]
 
@@ -57,3 +58,11 @@ markers = [
     "ffmpeg: requires ffmpeg/ffprobe on PATH (skipped automatically when missing)",
     "model: runs real model inference; opt in with `pytest -m model`",
 ]
+
+[tool.coverage.run]
+# `pytest --cov` measures these; tests/ itself is left out.
+source = ["app", "pipeline", "tab", "scripts"]
+
+[tool.coverage.report]
+skip_covered = false
+show_missing = true

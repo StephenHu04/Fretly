@@ -69,3 +69,20 @@ def test_s3_failures_are_not_mistaken_for_a_missing_recording(tmp_path: Path) ->
     for call in (lambda: store.save("a", path), lambda: store.fetch("a", path), lambda: store.delete("a")):
         with pytest.raises(RecordingsError):
             call()
+
+
+def test_local_disk_errors_become_recordings_errors(tmp_path: Path) -> None:
+    source = tmp_path / "take.wav"
+    source.write_bytes(b"audio")
+    blocked = tmp_path / "blocked"
+    blocked.write_bytes(b"a file where the folder should be")
+    with pytest.raises(RecordingsError, match="can't save"):
+        LocalRecordings(blocked).save("a.wav", source)
+
+    store = LocalRecordings(tmp_path / "kept")
+    store.save("a.wav", source)
+    with pytest.raises(RecordingsError, match="can't read"):
+        store.fetch("a.wav", tmp_path)  # a folder can't be overwritten with a file
+    (tmp_path / "kept" / "folder.wav").mkdir()
+    with pytest.raises(RecordingsError, match="can't delete"):
+        store.delete("folder.wav")  # a folder isn't a recording to unlink

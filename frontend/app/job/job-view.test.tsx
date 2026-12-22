@@ -3,7 +3,10 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import type { Job, Stage } from "@/lib/api";
 
-import { JobProgress } from "./job-view";
+import { JobProgress, JobView } from "./job-view";
+
+let search = new URLSearchParams();
+vi.mock("next/navigation", () => ({ useSearchParams: () => search }));
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -86,4 +89,23 @@ it("keeps trying when the server drops out mid-job", async () => {
   render(<JobProgress id="j1" pollMs={300} retryMs={300} />);
   expect((await screen.findByRole("alert")).textContent).toMatch(/Lost contact/);
   expect((await screen.findByLabelText("Tab")).textContent).toBe("e|--0--3--|");
+});
+
+it("asks for an upload when the address has no job", () => {
+  search = new URLSearchParams();
+  render(<JobView />);
+  expect(screen.getByRole("alert").textContent).toMatch(/No job was given/);
+});
+
+it("follows the job named in the address", async () => {
+  search = new URLSearchParams({ id: "j1" });
+  serve({ "/api/transcriptions/j1": [Response.json(job("transcribing"))] });
+  render(<JobView />);
+  expect(await screen.findByRole("heading", { name: "riff.m4a" })).toBeDefined();
+});
+
+it("says when the server can't be reached at all", async () => {
+  serve({ "/api/transcriptions/j1": [new TypeError("Failed to fetch")] });
+  render(<JobProgress id="j1" retryMs={60_000} />);
+  expect((await screen.findByRole("alert")).textContent).toMatch(/Can't reach the Fretly server/);
 });
