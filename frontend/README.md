@@ -27,7 +27,7 @@ In PowerShell, set it first: `$env:FRETLY_CORS_ORIGINS = "http://localhost:3000"
 | `npm run lint` | ESLint |
 | `npm run typecheck` | TypeScript, without output |
 | `npm test` | Vitest (jsdom, Testing Library) |
-| `npm run coverage` | the same, with coverage per file (an HTML report goes in `coverage/`) |
+| `npm run coverage` | the same, with coverage per file; fails below 90% of lines (CI runs this; an HTML report goes in `coverage/`) |
 | `npm run build` | the static site, in `out/` |
 | `npm run e2e` | browser tests: the built site and the real API together (Playwright) |
 

@@ -64,5 +64,7 @@ markers = [
 source = ["app", "pipeline", "tab", "scripts"]
 
 [tool.coverage.report]
+# `pytest --cov` fails below this (96% on 2026-12-21; the margin is for ordinary changes).
+fail_under = 90
 skip_covered = false
 show_missing = true
