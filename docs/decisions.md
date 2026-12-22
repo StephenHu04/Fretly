@@ -1199,3 +1199,46 @@ yet.
   So a job page will be `/job?id=…` (a query string) rather than `/jobs/[id]`.
 - Next.js 16 differs from older versions. The scaffold's `AGENTS.md` points
   to the docs that ship in `node_modules/next/dist/docs/`.
+
+---
+
+## 039 — Browser tests: the web app and the real API together, with Playwright
+
+**Date:** 2026-12-21 · **Status:** Accepted
+
+**Context.** Each side was tested on its own. The backend's API tests use a
+fake model, the Docker job sends a real recording to the real API, and the
+web app's Vitest tests fake `fetch`. Nothing checked that the web app and the
+API work together: a renamed field, a CORS mistake or a form field the API
+doesn't accept would only show up by hand. Phase 5's later milestones
+(alphaTab, corrections, export) all cross that line.
+
+**Decision.**
+- `frontend/e2e/` holds Playwright tests, run in Chromium. They test the built
+  static site, served the way a static host would, against the real API with
+  the real model.
+- They cover only the paths a user takes:
+  - a recording goes from upload, through its stages, to a tab;
+  - a wrong file is refused before upload;
+  - the API's reason is shown when it refuses a recording;
+  - the settings are remembered;
+  - an unknown job says so.
+
+  The details stay in the fast Vitest and pytest suites.
+- The test recording is made on the spot: three plucked tones, the same sound
+  as the smoke test. Its length changes slightly on each run, because the
+  API hands back an earlier tab for the same file and settings. The upload
+  test checks that the tab wasn't one of those.
+- `npm run e2e` starts everything locally: it builds the site, serves it on
+  port 3100, and runs the API from `backend/.venv` on port 8100. That leaves
+  the dev ports free.
+- In CI, an `e2e` job runs the API from the Docker image, which shares the
+  `docker` job's build cache. It then runs the same tests, and keeps
+  Playwright's traces for 7 days if they fail.
+
+**Consequences.**
+- Each later Phase 5 milestone adds a browser test for its own path.
+- CI takes a few minutes more: it downloads Chromium, and the model has to
+  load.
+- Next.js adds an empty `role="alert"` element of its own, which announces
+  page changes. The tests look only at alerts that have text.

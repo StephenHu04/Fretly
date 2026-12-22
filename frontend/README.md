@@ -28,7 +28,23 @@ In PowerShell, set it first: `$env:FRETLY_CORS_ORIGINS = "http://localhost:3000"
 | `npm run typecheck` | TypeScript, without output |
 | `npm test` | Vitest (jsdom, Testing Library) |
 | `npm run build` | the static site, in `out/` |
+| `npm run e2e` | browser tests: the built site and the real API together (Playwright) |
 
 Pages are in `app/`: the upload form on `/`, and a job's progress and tab on
 `/job?id=…`. `lib/api.ts` is the typed API client; `lib/saved-settings.ts`
 keeps the form's choices in this browser (`localStorage`).
+
+## Browser tests
+
+`npm run e2e` builds the site, serves it on port 3100 and starts the API from
+`backend/.venv` on port 8100, with the real model. Then Chromium goes through
+the main paths: upload to tab, a wrong file, an error from the API, saved
+settings, an unknown job (decision 039). Before the first run, install the
+browser once:
+
+```bash
+npx playwright install chromium
+```
+
+Set `E2E_API_URL` to test against an API that's already running (CI uses the
+Docker image), or `E2E_PYTHON` to start it with a different Python.

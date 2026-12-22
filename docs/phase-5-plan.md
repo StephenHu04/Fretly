@@ -15,7 +15,8 @@ export it. The browser never runs the model.
   corrections, export. The frontend only calls the API, so the command line,
   the API and the browser can't disagree.
 - **Each milestone works end to end** and has tests: Vitest for the frontend,
-  pytest for any new backend endpoints. CI adds a frontend job: lint, type
+  pytest for any new backend endpoints, and a Playwright browser test for its
+  path through the real API (decision 039). CI adds a frontend job: lint, type
   check, tests and the build.
 
 ## Milestones

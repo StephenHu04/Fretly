@@ -348,7 +348,8 @@ on real guitar yet:
 
 ## Running tests
 
-The web app's checks are in [frontend/README.md](frontend/README.md). For the backend:
+The web app's checks, and the browser tests that run it against the real API
+(`npm run e2e`), are in [frontend/README.md](frontend/README.md). For the backend:
 
 ```bash
 cd backend
@@ -408,6 +409,7 @@ backend/
 frontend/                        the web app: Next.js, static export (decision 038)
   app/                           pages and components
   lib/api.ts                     typed client for the API
+  e2e/                           browser tests against the real API (Playwright)
 samples/                         local recordings (audio files are git-ignored)
 docs/                            evaluation, decisions and phase plans
 PROJECT_SPEC.md                  specification and roadmap

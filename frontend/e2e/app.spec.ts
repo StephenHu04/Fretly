@@ -1,0 +1,66 @@
+// The web app and the API together, in a real browser: the paths a user
+// takes. Details are left to the Vitest and pytest suites; these check that
+// the pieces fit (decision 039).
+import { expect, type Page, test } from "@playwright/test";
+
+import { toneWav } from "./tone";
+
+/** Our error messages. Next.js adds an empty alert of its own, which announces page changes. */
+const alert = (page: Page) => page.getByRole("alert").filter({ hasText: /\S/ });
+
+// A slightly different length each run: the API hands back an earlier tab for
+// the same file and settings, and this test is about making one.
+const RECORDING = { name: "three-notes.wav", mimeType: "audio/wav", buffer: toneWav([57, 60, 64], 1 + Math.random() / 100) };
+
+test("a recording goes from upload to tab", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("status")).toHaveText(/Server (ready|is starting)/);
+
+  await page.getByLabel("Recording").setInputFiles(RECORDING);
+  await expect(page.locator("audio")).toBeVisible(); // the preview
+  await page.getByLabel("Highest fret on your guitar").fill("19");
+  await page.getByRole("button", { name: "Make the tab" }).click();
+
+  await expect(page).toHaveURL(/\/job\?id=[0-9a-f]{32}$/);
+  await expect(page.getByRole("heading", { name: "three-notes.wav" })).toBeVisible();
+  await expect(page.getByText(/frets up to 19/)).toBeVisible();
+
+  const tab = page.getByLabel("Tab");
+  await expect(tab).toBeVisible({ timeout: 150_000 }); // includes loading the model the first time
+  const lines = (await tab.textContent())!.trim().split("\n");
+  expect(lines.map((line) => line.slice(0, 2))).toEqual(["e|", "B|", "G|", "D|", "A|", "E|"]);
+  expect(lines.join("")).toMatch(/\d/); // at least one fret number
+  await expect(page.getByText(/\d+ notes placed/)).toBeVisible();
+  await expect(page.getByText(/this is the earlier tab/)).toHaveCount(0); // made now, not from the cache
+});
+
+test("a file of the wrong type is refused before upload", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Recording").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hi") });
+  await expect(alert(page)).toHaveText(/Unsupported file type/);
+  await expect(page.getByRole("button", { name: "Make the tab" })).toBeDisabled();
+});
+
+test("the server's reason is shown when it refuses a recording", async ({ page }) => {
+  await page.goto("/");
+  const broken = { name: "broken.wav", mimeType: "audio/wav", buffer: Buffer.from("RIFF0000WAVEnot really audio") };
+  await page.getByLabel("Recording").setInputFiles(broken);
+  await page.getByRole("button", { name: "Make the tab" }).click();
+  await expect(alert(page)).toBeVisible();
+  await expect(alert(page)).not.toHaveText(/Can't reach|Something went wrong/); // the API's own message
+  await expect(page).toHaveURL(/\/$/);
+});
+
+test("the settings are remembered after a reload", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Highest fret on your guitar").fill("17");
+  await page.getByLabel("Playing style").selectOption("lead");
+  await page.reload();
+  await expect(page.getByLabel("Highest fret on your guitar")).toHaveValue("17");
+  await expect(page.getByLabel("Playing style")).toHaveValue("lead");
+});
+
+test("an unknown job says so", async ({ page }) => {
+  await page.goto("/job?id=0123456789abcdef0123456789abcdef");
+  await expect(alert(page)).toHaveText("No transcription with that ID.");
+});
