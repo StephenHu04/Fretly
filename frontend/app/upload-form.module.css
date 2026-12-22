@@ -97,3 +97,12 @@
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+.advanced summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.advanced[open] summary {
+  margin-bottom: 0.6rem;
+}

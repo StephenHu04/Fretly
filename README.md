@@ -21,7 +21,7 @@ measurement, are in [docs/evaluation.md](docs/evaluation.md).
 | 2. Audio → notes (Basic Pitch) | Done |
 | 3. Tablature engine | Done except chords (milestone 3.9), which wait for chord recordings ([plan](docs/phase-3-plan.md)) |
 | 4. API and background jobs | Done: jobs in SQLite, recordings in S3, sound profiles. Saving tab edits waits for Phase 5; Redis and a load test only if needed ([plan](docs/phase-4-plan.md)) |
-| 5. Web app and tab editor | Started: upload a recording in the browser, follow its stages and see the text tab ([plan](docs/phase-5-plan.md), [frontend](frontend/README.md)) |
+| 5. Web app and tab editor | Started: upload a recording in the browser, follow its stages, see the tab drawn by alphaTab and pick another way to play it ([plan](docs/phase-5-plan.md), [frontend](frontend/README.md)) |
 | 6. Evaluation, polish, deployment | Not started. A practice deploy runs on AWS EC2 ([deploy/aws-ec2](deploy/aws-ec2/README.md), decision 033) |
 
 ## Documents
@@ -219,7 +219,7 @@ uvicorn app.main:app --reload      # http://localhost:8000/docs lists the endpoi
 | POST | `/api/transcriptions` | Upload one recording (form field `file`). Returns the job at once (202) |
 | GET | `/api/transcriptions/{id}` | The job: status, file name, length, settings, error |
 | GET | `/api/transcriptions/{id}/status` | Just the stage, and whether it's finished |
-| GET | `/api/transcriptions/{id}/result` | The tab, its notes with string and fret, and metrics (409 until done) |
+| GET | `/api/transcriptions/{id}/result` | The tab, its notes with string and fret, which notes sound together (`beats`), metrics, and up to two `alternatives` (409 until done) |
 | POST | `/api/transcriptions/{id}/remake` | A new job from the same recording with other settings, without uploading it again |
 | POST | `/api/profiles` | Store a sound profile (`calibrate.py`'s JSON, form field `file`); returns its `id` |
 | GET | `/api/profiles/{id}` | A stored profile's tuning and calibration details |

@@ -489,7 +489,7 @@ Tasks:
 - [ ] Add audio preview and playback. (Preview before upload is done; playback beside the tab is milestone 5.6.)
 - [x] Submit transcription jobs.
 - [x] Display processing stages.
-- [ ] Display tablature using alphaTab.
+- [x] Display tablature using alphaTab.
 - [ ] Add basic note/string/fret correction.
 - [ ] Save edits through the backend.
 - [ ] Add supported MIDI/PDF exports.

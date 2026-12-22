@@ -25,8 +25,13 @@ test("a recording goes from upload to tab", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "three-notes.wav" })).toBeVisible();
   await expect(page.getByText(/frets up to 19/)).toBeVisible();
 
-  const tab = page.getByLabel("Tab");
-  await expect(tab).toBeVisible({ timeout: 150_000 }); // includes loading the model the first time
+  // alphaTab draws it (decision 040); the first time includes loading the model.
+  const sheet = page.getByLabel("Tablature");
+  await expect(sheet).toHaveAttribute("aria-busy", "false", { timeout: 150_000 });
+  expect(await sheet.locator("svg text, svg path").count()).toBeGreaterThan(0); // drawn, not empty
+  await page.getByText("Text version").click();
+  const tab = page.getByLabel("Tab", { exact: true });
+  await expect(tab).toBeVisible();
   const lines = (await tab.textContent())!.trim().split("\n");
   expect(lines.map((line) => line.slice(0, 2))).toEqual(["e|", "B|", "G|", "D|", "A|", "E|"]);
   expect(lines.join("")).toMatch(/\d/); // at least one fret number
@@ -54,6 +59,7 @@ test("the server's reason is shown when it refuses a recording", async ({ page }
 test("the settings are remembered after a reload", async ({ page }) => {
   await page.goto("/");
   await page.getByLabel("Highest fret on your guitar").fill("17");
+  await page.getByText("Advanced").click();
   await page.getByLabel("Playing style").selectOption("lead");
   await page.reload();
   await expect(page.getByLabel("Highest fret on your guitar")).toHaveValue("17");
@@ -63,4 +69,24 @@ test("the settings are remembered after a reload", async ({ page }) => {
 test("an unknown job says so", async ({ page }) => {
   await page.goto("/job?id=0123456789abcdef0123456789abcdef");
   await expect(alert(page)).toHaveText("No transcription with that ID.");
+});
+
+test("another way to play it can be picked", async ({ page }) => {
+  // G3 A3 B3 C4 D4 E4: playable in open position and higher up the neck.
+  const scale = { name: "scale.wav", mimeType: "audio/wav", buffer: toneWav([55, 57, 59, 60, 62, 64], 0.6 + Math.random() / 100) };
+  await page.goto("/");
+  await page.getByLabel("Recording").setInputFiles(scale);
+  await page.getByRole("button", { name: "Make the tab" }).click();
+  const sheet = page.getByLabel("Tablature");
+  await expect(sheet).toHaveAttribute("aria-busy", "false", { timeout: 150_000 });
+
+  const choices = page.getByRole("group", { name: "Ways to play this" }).getByRole("button");
+  expect(await choices.count()).toBeGreaterThan(1);
+  await page.getByText("Text version").click();
+  const first = await page.getByLabel("Tab", { exact: true }).textContent();
+  await choices.nth(1).click();
+  await expect(choices.nth(1)).toHaveAttribute("aria-pressed", "true");
+  await expect(sheet).toHaveAttribute("aria-busy", "false");
+  await page.getByText("Text version").click();
+  await expect(page.getByLabel("Tab", { exact: true })).not.toHaveText(first!); // a different tab for the same notes
 });

@@ -137,3 +137,19 @@ def test_empty_input() -> None:
         A|-|
         E|-|
     """)
+
+
+
+def test_beats_group_the_notes_as_the_columns_do() -> None:
+    from tab.render import beats
+
+    def placed(start: float, string: int, fret: int) -> TabNote:
+        return TabNote(NoteEvent(start, start + 0.4, BOARD.pitch_at(Position(string, fret)), 80), Position(string, fret))
+
+    assignment = Assignment([
+        placed(0.0, 1, 0), placed(0.01, 2, 5),  # within 30 ms: one column
+        placed(0.5, 3, 2),
+        placed(1.0, 1, 3), placed(1.01, 1, 5),  # the same string: two columns
+    ], [])
+    assert beats(assignment) == [[0, 1], [2], [3], [4]]
+    assert beats(Assignment([], [])) == []

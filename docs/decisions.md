@@ -1242,3 +1242,58 @@ doesn't accept would only show up by hand. Phase 5's later milestones
   load.
 - Next.js adds an empty `role="alert"` element of its own, which announces
   page changes. The tests look only at alerts that have text.
+
+---
+
+## 040 — Draw the tab with alphaTab, and offer other ways to play it
+
+**Date:** 2026-12-21 · **Status:** Accepted
+
+**Context.** Milestone 5.3 draws the tab properly in the browser, not as
+text. The style dropdown asked players to predict what "balanced", "open" or
+"lead" would do. It can't be guessed from a recording: a note has the same
+pitch wherever it's played, and only the string's sound differs, which is what
+the sound profile measures (decision 027). The backend could already make
+clearly different tabs for the same notes (decision 021).
+
+**Decision.**
+- Each result carries `beats` and `alternatives`:
+  - `beats` lists the tab's columns as indices into `notes`. It's the same
+    grouping as the text tab (`tab.render.beats`), so the browser doesn't
+    redo it.
+  - `alternatives` holds up to two other tabs (`ALTERNATIVES` in
+    `app/service.py`), each with its text, notes, beats and metrics. Each
+    differs from the chosen tab on at least 30% of notes.
+- The chosen tab is still the optimizer's choice under the job's style,
+  identical to `make_tab.py`'s; a test checks this. The alternatives add about
+  0.9 s for a 2-minute recording (480 notes), against several seconds for the
+  model.
+- The browser turns `beats` into alphaTex and alphaTab draws it. This changes
+  the plan, which had the backend write alphaTex. alphaTex only matters for
+  alphaTab, and in TypeScript the tests can check it with alphaTab's own
+  parser. Grouping, placing and the text tab all stay in Python.
+- The sheet shows nothing the pipeline doesn't know:
+  - no rhythm stems, as there's no rhythm yet;
+  - no tuning line, as it's always standard;
+  - no dynamics, alphaTex's default.
+
+  alphaTab can't hide the time signature, so bars just group four notes each.
+  The text tab stays underneath, folded, and is shown in place of the drawing
+  if alphaTab fails.
+- The finished job shows "Fretly's choice" and the alternatives as buttons,
+  each labelled by where it sits on the neck ("Open position · frets 0–4",
+  "Around fret 7 · frets 6–9"). Clicking one draws it. The style dropdown
+  moved under "Advanced" on the upload form.
+- alphaTab runs without web workers or its webpack plugin, which doesn't work
+  with Turbopack. Its Bravura font is copied into `public/alphatab/` before
+  `dev` and `build`, and git ignores that folder.
+
+**Consequences.**
+- The choice isn't remembered yet. Remembering it needs a setting the backend
+  understands, such as a preferred hand position. Corrections (5.4) will
+  apply to whichever version is shown.
+- Results saved before this have neither field. The page treats each of their
+  notes as its own beat and offers no alternatives.
+- The result is up to three times larger: 174 KB against 58 KB for 480 notes
+  with two alternatives (measured on made-up notes). Notes spread over the
+  whole neck may get no alternatives at all, as nothing else differs enough.

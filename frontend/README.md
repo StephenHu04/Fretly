@@ -32,7 +32,9 @@ In PowerShell, set it first: `$env:FRETLY_CORS_ORIGINS = "http://localhost:3000"
 | `npm run e2e` | browser tests: the built site and the real API together (Playwright) |
 
 Pages are in `app/`: the upload form on `/`, and a job's progress and tab on
-`/job?id=…`. `lib/api.ts` is the typed API client; `lib/saved-settings.ts`
+`/job?id=…`. alphaTab draws the tab (`app/job/tab-view.tsx`, from
+`lib/alphatex.ts`); its font is copied into `public/alphatab/` before `dev`
+and `build`. `lib/api.ts` is the typed API client; `lib/saved-settings.ts`
 keeps the form's choices in this browser (`localStorage`).
 
 ## Browser tests

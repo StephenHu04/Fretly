@@ -26,6 +26,7 @@ DEFAULT_WIDTH = 80
 class _Column:
     start_s: float  # of the latest note in the column
     frets: dict[int, int] = field(default_factory=dict)  # string -> fret
+    notes: list[int] = field(default_factory=list)  # indices into assignment.notes
 
     @property
     def width(self) -> int:
@@ -45,7 +46,7 @@ def string_labels(fretboard: Fretboard) -> list[str]:
 
 def _columns(assignment: Assignment) -> list[_Column]:
     columns: list[_Column] = []
-    for tab_note in assignment.notes:  # already in time order
+    for index, tab_note in enumerate(assignment.notes):  # already in time order
         string, fret = tab_note.position.string, tab_note.position.fret
         current = columns[-1] if columns else None
         if (
@@ -54,12 +55,21 @@ def _columns(assignment: Assignment) -> list[_Column]:
             and string not in current.frets
         ):
             current.frets[string] = fret
+            current.notes.append(index)
             current.start_s = tab_note.note.start_s
         else:
             # A new onset, or a second note on a string already used in this
             # column: start a new column rather than overwrite it.
-            columns.append(_Column(tab_note.note.start_s, {string: fret}))
+            columns.append(_Column(tab_note.note.start_s, {string: fret}, [index]))
     return columns
+
+
+def beats(assignment: Assignment) -> list[list[int]]:
+    """The tab's columns as indices into ``assignment.notes``: notes in one column sound together.
+
+    The same grouping as ``render_tab``, for clients that draw the tab themselves (the web app).
+    """
+    return [column.notes for column in _columns(assignment)]
 
 
 def _block(columns: list[_Column], labels: list[str]) -> str:

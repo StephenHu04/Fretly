@@ -3,7 +3,10 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import type { Job, Stage } from "@/lib/api";
 
-import { JobProgress, JobView } from "./job-view";
+import { drawn } from "@/testing/fake-alphatab";
+import { JobProgress, JobView, versionsOf } from "./job-view";
+
+vi.mock("@coderline/alphatab", () => import("@/testing/fake-alphatab"));
 
 let search = new URLSearchParams();
 vi.mock("next/navigation", () => ({ useSearchParams: () => search }));
@@ -29,6 +32,8 @@ const RESULT = {
   id: "j1",
   tab: "e|--0--3--|",
   notes: [{ start_s: 0, end_s: 1, pitch: 64, name: "E4", velocity: 0.5, string: 1, fret: 0 }],
+  beats: [[0]],
+  alternatives: [] as unknown[],
   unplayable: [],
   removed: { octave_ghosts: 2 },
   detected: 3,
@@ -108,4 +113,34 @@ it("says when the server can't be reached at all", async () => {
   serve({ "/api/transcriptions/j1": [new TypeError("Failed to fetch")] });
   render(<JobProgress id="j1" retryMs={60_000} />);
   expect((await screen.findByRole("alert")).textContent).toMatch(/Can't reach the Fretly server/);
+});
+
+it("offers the other ways to play it, and draws the one picked", async () => {
+  const alternative = {
+    tab: "B|--5--|",
+    notes: [{ start_s: 0, end_s: 1, pitch: 64, name: "E4", velocity: 0.5, string: 2, fret: 5 }],
+    beats: [[0]],
+    metrics: {},
+  };
+  serve({
+    "/api/transcriptions/j1": [Response.json(job("completed"))],
+    "/api/transcriptions/j1/result": [Response.json({ ...RESULT, alternatives: [alternative] })],
+  });
+  drawn.length = 0;
+  render(<JobProgress id="j1" />);
+  const choice = await screen.findByRole("button", { name: /Fretly's choice/ });
+  expect(choice.getAttribute("aria-pressed")).toBe("true");
+  const option = screen.getByRole("button", { name: /Option 2.*Around fret 5/ });
+
+  option.click();
+  await vi.waitFor(() => expect(screen.getByLabelText("Tab").textContent).toBe("B|--5--|"));
+  expect(option.getAttribute("aria-pressed")).toBe("true");
+  await vi.waitFor(() => expect(drawn.at(-1)?.tex).toMatch(/5\.2\.4$/));
+});
+
+it("reads results saved before alternatives and beats existed", () => {
+  const old = { ...RESULT, beats: undefined, alternatives: undefined };
+  const versions = versionsOf(old as never);
+  expect(versions).toHaveLength(1);
+  expect(versions[0].beats).toEqual([[0]]);
 });

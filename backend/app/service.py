@@ -16,12 +16,18 @@ from pipeline.errors import PipelineError
 from pipeline.preprocess import preprocess_audio
 from pipeline.run import preprocessed_path
 from pipeline.transcribe import PredictFn, transcribe
+from tab.alternatives import alternatives
+from tab.assign import Assignment
 from tab.cleanup import SINGLE_NOTE_FILTERS, clean_notes
 from tab.fretboard import Fretboard
 from tab.metrics import measure
-from tab.optimizer import STYLES, assign_optimized
-from tab.render import render_tab
+from tab.optimizer import STYLES
+from tab.render import beats, render_tab
 from tab.string_model import Profile, read_samples
+
+# Other tabs offered beside the chosen one, so a player can pick the one that
+# matches how they played (decision 040).
+ALTERNATIVES = 2
 
 
 def make_tab(
@@ -66,12 +72,22 @@ def make_tab(
             raise PipelineError("profile_mismatch", "The sound profile doesn't fit this guitar's tuning.") from exc
 
     on_stage(JobStatus.OPTIMIZING_TAB)
-    assignment = assign_optimized(cleanup.kept, fretboard, STYLES[settings.style], chords=settings.chords, sound=sound)
+    # The optimizer's choice first, then up to ALTERNATIVES clearly different ones.
+    chosen, *others = alternatives(cleanup.kept, fretboard, 1 + ALTERNATIVES, STYLES[settings.style],
+                                   sound=sound, chords=settings.chords)
+
+    def described(assignment: Assignment) -> dict[str, Any]:
+        return {
+            "tab": render_tab(assignment, fretboard),
+            "notes": assignment.notes_to_dicts(),
+            "beats": beats(assignment),
+            "metrics": measure(assignment, chords=settings.chords).to_dict(),
+        }
+
     return {
-        "tab": render_tab(assignment, fretboard),
-        "notes": assignment.notes_to_dicts(),
-        "unplayable": [n.to_dict() for n in assignment.unplayable],
+        **described(chosen),
+        "alternatives": [described(other) for other in others],
+        "unplayable": [n.to_dict() for n in chosen.unplayable],
         "removed": {reason: len(notes) for reason, notes in cleanup.removed.items()},
         "detected": len(transcription.notes),
-        "metrics": measure(assignment, chords=settings.chords).to_dict(),
     }

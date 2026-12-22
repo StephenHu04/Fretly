@@ -4,9 +4,11 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
-import { ApiError, getJob, getResult, type Job, type Stage, type TabResult } from "@/lib/api";
+import { describePosition } from "@/lib/alphatex";
+import { ApiError, getJob, getResult, type Job, type Stage, type TabResult, type TabVersion } from "@/lib/api";
 
 import styles from "./job-view.module.css";
+import { TabView } from "./tab-view";
 
 export const POLL_MS = 1000;
 const RETRY_MS = 3000;
@@ -154,8 +156,16 @@ function Stages({ current }: { current: Stage }) {
   );
 }
 
+/** The chosen version first, then the alternatives. Results saved before decision 040 have neither beats nor alternatives. */
+export function versionsOf(result: TabResult): TabVersion[] {
+  const withBeats = (v: TabVersion): TabVersion => ({ ...v, beats: v.beats ?? v.notes.map((_, i) => [i]) });
+  return [withBeats(result), ...(result.alternatives ?? []).map(withBeats)];
+}
+
 function Done({ job, result }: { job: Job; result: TabResult }) {
   const removed = Object.values(result.removed).reduce((a, b) => a + b, 0);
+  const versions = versionsOf(result);
+  const [shown, setShown] = useState(0);
   return (
     <div className={styles.stack}>
       <Heading job={job} />
@@ -165,9 +175,30 @@ function Done({ job, result }: { job: Job; result: TabResult }) {
         {result.unplayable.length > 0 && `, ${result.unplayable.length} out of the guitar's range`}.
         {job.cached && " Same file and settings as before, so this is the earlier tab."}
       </p>
-      <pre className={styles.tab} aria-label="Tab">
-        {result.tab}
-      </pre>
+
+      {versions.length > 1 && (
+        <div className={styles.versions}>
+          <p className={styles.muted}>
+            The same notes fit more than one hand position. Pick the one closest to how you played:
+          </p>
+          <div className={styles.choices} role="group" aria-label="Ways to play this">
+            {versions.map((version, i) => (
+              <button
+                key={i}
+                type="button"
+                className={styles.choice}
+                aria-pressed={i === shown}
+                onClick={() => setShown(i)}
+              >
+                <strong>{i === 0 ? "Fretly's choice" : `Option ${i + 1}`}</strong>
+                <span>{describePosition(version)}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <TabView key={shown} version={versions[shown]} />
       <p className={styles.muted}>
         Notes are spaced evenly, in the order they were played: there&apos;s no rhythm yet.
       </p>

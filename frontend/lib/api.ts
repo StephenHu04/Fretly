@@ -50,14 +50,22 @@ export interface TabNote {
   fret: number;
 }
 
-export interface TabResult {
-  id: string;
+/** One way to play the notes: the tab as text, its notes, and which notes sound together. */
+export interface TabVersion {
   tab: string;
   notes: TabNote[];
+  /** The tab's columns, as indices into ``notes`` (the same grouping as the text tab). */
+  beats: number[][];
+  metrics: Record<string, number>;
+}
+
+/** The optimizer's choice, and up to two clearly different ones (decision 040). */
+export interface TabResult extends TabVersion {
+  id: string;
+  alternatives: TabVersion[];
   unplayable: { start_s: number; end_s: number; pitch: number; name: string }[];
   removed: Record<string, number>;
   detected: number;
-  metrics: Record<string, number>;
 }
 
 export interface Health {

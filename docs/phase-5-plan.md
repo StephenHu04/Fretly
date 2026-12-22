@@ -4,7 +4,7 @@
 recording, follow its job, see the tab, correct it, save the corrections and
 export it. The browser never runs the model.
 
-**Status:** started 2026-12-21. 5.1 and 5.2 done.
+**Status:** started 2026-12-21. 5.1, 5.2 and 5.3 done.
 
 **Approach.**
 - **Stack:** Next.js 16 with TypeScript, as the spec recommends, in
@@ -39,9 +39,13 @@ export it. The browser never runs the model.
 - The settings are remembered in the browser. The job page is `/job?id=…`, so
   it can be reloaded or bookmarked. Until 5.3 it shows the text tab.
 
-### 5.3 Tab display (alphaTab)
-- The backend also returns the tab as alphaTex, alphaTab's text format, made
-  from the placed notes. Chords share a beat.
+### 5.3 Tab display (alphaTab) ✅
+- The backend returns which notes sound together (`beats`), and the browser
+  turns them into alphaTex, alphaTab's text format. Chords share a beat. (The
+  plan had the backend write alphaTex; decision 040 says why it moved.)
+- Up to two other ways to play the same notes, to pick from, in place of
+  guessing a style up front (decision 040). The style dropdown is under
+  "Advanced".
 - There's no rhythm yet (no quantization), so every beat has the same length,
   as in the text tab. That's a known limit, stated in the UI.
 - alphaTab draws it in the browser. The text tab stays as a fallback.

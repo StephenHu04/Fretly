@@ -182,17 +182,6 @@ export function UploadForm() {
           />
         </label>
 
-        <label className={styles.field}>
-          <span>Playing style</span>
-          <select value={settings.style} onChange={(e) => update({ style: e.target.value as Style })}>
-            {(Object.keys(STYLE_HELP) as Style[]).map((style) => (
-              <option key={style} value={style}>
-                {STYLE_HELP[style]}
-              </option>
-            ))}
-          </select>
-        </label>
-
         <label className={styles.check}>
           <input
             type="checkbox"
@@ -224,6 +213,24 @@ export function UploadForm() {
             </label>
           )}
         </div>
+
+        {/* Open when a style other than the default is saved, so it's never chosen out of sight. */}
+        <details className={styles.advanced} open={settings.style !== "balanced" || undefined}>
+          <summary>Advanced</summary>
+          <label className={styles.field}>
+            <span>Playing style</span>
+            <select value={settings.style} onChange={(e) => update({ style: e.target.value as Style })}>
+              {(Object.keys(STYLE_HELP) as Style[]).map((style) => (
+                <option key={style} value={style}>
+                  {STYLE_HELP[style]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className={styles.hint}>
+            Which hand position Fretly tries first. You can also pick another one once the tab is made.
+          </p>
+        </details>
       </fieldset>
 
       {error && (
