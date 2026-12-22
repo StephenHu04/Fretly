@@ -168,3 +168,14 @@ it("puts the fret box back to the last valid fret when left half-typed", async (
   await user.tab();
   expect(fret.value).toBe("3"); // "3" was valid on the way to "30"
 });
+
+it("says when the browser can't play the file, and still allows the upload", async () => {
+  const user = userEvent.setup();
+  await user.upload(await renderForm(), audio("take.aiff"));
+  fireEvent.error(document.querySelector("audio")!);
+  expect(document.querySelector("audio")).toBeNull();
+  expect(screen.getByRole("status").textContent).toMatch(/can't play this file/);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Make the tab" }).disabled).toBe(false);
+  await user.upload(screen.getByLabelText("Recording"), audio("other.m4a")); // a new file gets a new try
+  expect(document.querySelector("audio")).not.toBeNull();
+});

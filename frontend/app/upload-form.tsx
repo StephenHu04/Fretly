@@ -44,6 +44,7 @@ export function UploadForm() {
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [seconds, setSeconds] = useState<number | null>(null);
+  const [unplayable, setUnplayable] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"uploading" | "profile" | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -62,6 +63,7 @@ export function UploadForm() {
     const problem = checkFile(chosen);
     setError(problem);
     setSeconds(null);
+    setUnplayable(false);
     setPreview(null);
     setFile(problem ? null : chosen);
   }
@@ -137,13 +139,20 @@ export function UploadForm() {
         </span>
       </label>
 
-      {preview && (
+      {preview && !unplayable && (
         <audio
           className={styles.audio}
           controls
           src={preview}
           onLoadedMetadata={(e) => setSeconds(e.currentTarget.duration)}
+          onError={() => setUnplayable(true)}
         />
+      )}
+      {unplayable && (
+        // Browsers play fewer formats than the server reads (Chrome can't play AIFF, for one).
+        <p role="status" className={styles.hint}>
+          This browser can&apos;t play this file, so there&apos;s no preview. Fretly can still make its tab.
+        </p>
       )}
       {tooLong && (
         <p role="alert" className={styles.error}>
