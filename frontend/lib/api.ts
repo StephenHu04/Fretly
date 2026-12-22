@@ -59,10 +59,22 @@ export interface TabVersion {
   metrics: Record<string, number>;
 }
 
+export interface Position {
+  string: number;
+  fret: number;
+}
+
+/** The player's corrections (decision 041): one position per note of the result, null where deleted. */
+export interface EditedVersion extends TabVersion {
+  positions: (Position | null)[];
+  edited_at: string;
+}
+
 /** The optimizer's choice, and up to two clearly different ones (decision 040). */
 export interface TabResult extends TabVersion {
   id: string;
   alternatives: TabVersion[];
+  edited?: EditedVersion;
   unplayable: { start_s: number; end_s: number; pitch: number; name: string }[];
   removed: Record<string, number>;
   detected: number;
@@ -135,4 +147,13 @@ export const deleteJob = (id: string) =>
 
 export function createProfile(file: File): Promise<{ id: string; tuning: number[]; info: Record<string, unknown> }> {
   return call("/api/profiles", { method: "POST", body: form({ file }) });
+}
+
+/** Save corrections: one position per note of the result (null deletes it), or null to undo them all. */
+export function editNotes(id: string, positions: (Position | null)[] | null): Promise<TabResult> {
+  return call<TabResult>(`/api/transcriptions/${encodeURIComponent(id)}/notes`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ positions }),
+  });
 }

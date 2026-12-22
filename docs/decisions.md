@@ -1226,9 +1226,12 @@ doesn't accept would only show up by hand. Phase 5's later milestones
 
   The details stay in the fast Vitest and pytest suites.
 - The test recording is made on the spot: three plucked tones, the same sound
-  as the smoke test. Its length changes slightly on each run, because the
-  API hands back an earlier tab for the same file and settings. The upload
-  test checks that the tab wasn't one of those.
+  as the smoke test. The API hands back an earlier tab for the same file and
+  settings, so each recording carries a random value in its last two samples,
+  too quiet to hear, and is a new file every time. The upload test checks
+  that the tab wasn't one of those. (At first the length changed slightly
+  instead, but that allowed only about 200 different files, and runs began to
+  repeat; changed 2026-12-21.)
 - `npm run e2e` starts everything locally: it builds the site, serves it on
   port 3100, and runs the API from `backend/.venv` on port 8100. That leaves
   the dev ports free.
@@ -1297,3 +1300,55 @@ clearly different tabs for the same notes (decision 021).
 - The result is up to three times larger: 174 KB against 58 KB for 480 notes
   with two alternatives (measured on made-up notes). Notes spread over the
   whole neck may get no alternatives at all, as nothing else differs enough.
+
+---
+
+## 041 — Corrections: one position per note, checked and saved beside Fretly's tab
+
+**Date:** 2026-12-21 · **Status:** Accepted
+
+**Context.** Milestone 5.4: a player fixes the notes Fretly placed wrongly or
+heard by mistake, and the fix is saved. Every version of a tab (Fretly's
+choice and the alternatives, decision 040) holds the same notes in the same
+order. Only their strings and frets differ.
+
+**Decision.**
+- `PATCH /api/transcriptions/{id}/notes` takes
+  `{"positions": [{"string": 2, "fret": 5}, null, ...]}`: one entry per note
+  of the result, in order, with `null` deleting that note. `app/edits.py`
+  checks every position:
+  - the string exists;
+  - the fret is on this job's fretboard;
+  - the position plays that note's pitch.
+
+  Anything else is a 422 `invalid_edit` naming the note, and nothing changes.
+  The tab text, columns and metrics are then made again from the corrected
+  notes, with the code that made the original.
+- The corrections are stored beside Fretly's tab, as `result.edited`, with the
+  positions as given, so they can be changed again. Fretly's tab and the
+  alternatives stay, so a player can always go back to them.
+  `{"positions": null}` discards the corrections.
+- Corrections belong to the job that made them:
+  - Another upload of the same file with the same settings gets Fretly's tab,
+    without `edited`.
+  - Saving doesn't move `updated_at`, so corrections don't extend how long a
+    job and its recording are kept (decision 036).
+- In the web app:
+  - Clicking a note on alphaTab's drawing, or choosing it from a list, shows
+    every string and fret that plays it, plus "Delete this note" or "Put it
+    back".
+  - Each choice is saved at once and the server's tab is drawn again, so the
+    page and the server never disagree.
+  - Once there are corrections, "Your corrections" comes first among the
+    versions. "Undo all my corrections" goes back to Fretly's tab.
+- Corrections start from whichever version is shown: picking Option 2 and
+  then correcting one note keeps Option 2's other positions.
+
+**Consequences.**
+- There's no undo for a single change yet, only for all of them. Each change
+  is one request, which is fine at the size of one tab.
+- The selected note isn't highlighted on the drawing yet; the editor names it.
+- Notes can be moved or deleted, but not added, and their timing and pitch
+  can't be changed. A missed note can't be added back.
+- The corrections are the data the Phase 6 task needs ("track which
+  corrections users make most often"). They're stored, but not counted yet.

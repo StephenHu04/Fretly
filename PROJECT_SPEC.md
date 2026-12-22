@@ -490,8 +490,8 @@ Tasks:
 - [x] Submit transcription jobs.
 - [x] Display processing stages.
 - [x] Display tablature using alphaTab.
-- [ ] Add basic note/string/fret correction.
-- [ ] Save edits through the backend.
+- [x] Add basic note/string/fret correction.
+- [x] Save edits through the backend.
 - [ ] Add supported MIDI/PDF exports.
 
 Acceptance criteria:

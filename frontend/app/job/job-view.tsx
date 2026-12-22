@@ -5,9 +5,20 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { describePosition } from "@/lib/alphatex";
-import { ApiError, getJob, getResult, type Job, type Stage, type TabResult, type TabVersion } from "@/lib/api";
+import {
+  ApiError,
+  editNotes,
+  getJob,
+  getResult,
+  type Job,
+  type Position,
+  type Stage,
+  type TabResult,
+  type TabVersion,
+} from "@/lib/api";
 
 import styles from "./job-view.module.css";
+import { NoteEditor, type Saving } from "./note-editor";
 import { TabView } from "./tab-view";
 
 export const POLL_MS = 1000;
@@ -156,16 +167,58 @@ function Stages({ current }: { current: Stage }) {
   );
 }
 
-/** The chosen version first, then the alternatives. Results saved before decision 040 have neither beats nor alternatives. */
-export function versionsOf(result: TabResult): TabVersion[] {
-  const withBeats = (v: TabVersion): TabVersion => ({ ...v, beats: v.beats ?? v.notes.map((_, i) => [i]) });
-  return [withBeats(result), ...(result.alternatives ?? []).map(withBeats)];
+export interface Shown {
+  label: string;
+  version: TabVersion;
+  /** One position per note of the result, null where deleted: what an edit starts from. */
+  positions: (Position | null)[];
+  /** The result's note for each of ``version.notes``. */
+  original: number[];
 }
 
-function Done({ job, result }: { job: Job; result: TabResult }) {
-  const removed = Object.values(result.removed).reduce((a, b) => a + b, 0);
-  const versions = versionsOf(result);
+/**
+ * The versions to choose from: the player's corrections if any, then Fretly's
+ * choice, then the alternatives. Results saved before decision 040 have
+ * neither beats nor alternatives.
+ */
+export function versionsOf(result: TabResult): Shown[] {
+  const withBeats = (v: TabVersion): TabVersion => ({ ...v, beats: v.beats ?? v.notes.map((_, i) => [i]) });
+  const whole = (v: TabVersion) => ({
+    positions: v.notes.map((n) => ({ string: n.string, fret: n.fret })),
+    original: v.notes.map((_, i) => i),
+  });
+  const versions: Shown[] = [
+    { label: "Fretly's choice", version: withBeats(result), ...whole(result) },
+    ...(result.alternatives ?? []).map((v, i) => ({ label: `Option ${i + 2}`, version: withBeats(v), ...whole(v) })),
+  ];
+  if (result.edited) {
+    const { positions } = result.edited;
+    const original = positions.flatMap((p, i) => (p ? [i] : []));
+    versions.unshift({ label: "Your corrections", version: result.edited, positions, original });
+  }
+  return versions;
+}
+
+function Done({ job, result: first }: { job: Job; result: TabResult }) {
+  const [result, setResult] = useState(first);
   const [shown, setShown] = useState(0);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [saving, setSaving] = useState<Saving>({ kind: "idle" });
+  const versions = versionsOf(result);
+  const current = versions[Math.min(shown, versions.length - 1)];
+  const removed = Object.values(result.removed).reduce((a, b) => a + b, 0);
+
+  async function save(positions: (Position | null)[] | null) {
+    setSaving({ kind: "saving" });
+    try {
+      setResult(await editNotes(job.id, positions));
+      setShown(0); // the corrections, or Fretly's choice after undoing them
+      setSaving({ kind: "saved" });
+    } catch (e) {
+      setSaving({ kind: "failed", message: e instanceof ApiError ? e.message : "The correction wasn't saved." });
+    }
+  }
+
   return (
     <div className={styles.stack}>
       <Heading job={job} />
@@ -182,26 +235,42 @@ function Done({ job, result }: { job: Job; result: TabResult }) {
             The same notes fit more than one hand position. Pick the one closest to how you played:
           </p>
           <div className={styles.choices} role="group" aria-label="Ways to play this">
-            {versions.map((version, i) => (
+            {versions.map((v, i) => (
               <button
-                key={i}
+                key={v.label}
                 type="button"
                 className={styles.choice}
-                aria-pressed={i === shown}
+                aria-pressed={v === current}
                 onClick={() => setShown(i)}
               >
-                <strong>{i === 0 ? "Fretly's choice" : `Option ${i + 1}`}</strong>
-                <span>{describePosition(version)}</span>
+                <strong>{v.label}</strong>
+                <span>{describePosition(v.version)}</span>
               </button>
             ))}
           </div>
         </div>
       )}
 
-      <TabView key={shown} version={versions[shown]} />
+      <TabView
+        key={`${current.label} ${result.edited?.edited_at ?? ""}`}
+        version={current.version}
+        onNoteClick={(i) => setSelected(current.original[i])}
+      />
       <p className={styles.muted}>
         Notes are spaced evenly, in the order they were played: there&apos;s no rhythm yet.
       </p>
+
+      <NoteEditor
+        notes={result.notes}
+        positions={current.positions}
+        maxFret={job.settings.max_fret}
+        selected={selected}
+        saving={saving}
+        edited={result.edited !== undefined}
+        onSelect={setSelected}
+        onChange={save}
+        onUndoAll={() => save(null)}
+      />
       <Link href="/">Upload another recording</Link>
     </div>
   );

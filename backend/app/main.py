@@ -31,11 +31,12 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from fastapi import FastAPI, File, Form, Request, UploadFile
+from fastapi import Body, FastAPI, File, Form, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 
+from app.edits import EditError, edited_version
 from app.jobs import Job, JobError, JobStatus, JobStore, QueueFull
 from app.recordings import LocalRecordings, Recordings, RecordingsError, S3Recordings
 from app.service import make_tab
@@ -154,7 +155,7 @@ def create_app(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
         """Refuse a too-large upload from its headers, before the body is read and written to disk."""
-        if request.method == "POST":
+        if request.method in ("POST", "PATCH"):
             chunked = "transfer-encoding" in request.headers
             length = request.headers.get("content-length", "" if chunked else "0")  # neither: no body
             if not length.isdecimal():
@@ -166,7 +167,7 @@ def create_app(
     if cors_origins is None:
         cors_origins = [o.strip() for o in os.environ.get("FRETLY_CORS_ORIGINS", "").split(",") if o.strip()]
     # Added last, so it runs first: the size check's errors get CORS headers too, and the web app can read them.
-    app.add_middleware(CORSMiddleware, allow_origins=list(cors_origins), allow_methods=["GET", "POST", "DELETE"])
+    app.add_middleware(CORSMiddleware, allow_origins=list(cors_origins), allow_methods=["GET", "POST", "PATCH", "DELETE"])
 
     @app.exception_handler(ApiError)
     async def api_error(_: Request, exc: ApiError) -> JSONResponse:
@@ -225,6 +226,8 @@ def create_app(
         if cached is not None:
             keep_recording(job, audio)
             shutil.rmtree(audio.parent, ignore_errors=True)
+            # Fretly's tab only: one player's corrections aren't handed to another (decision 041).
+            cached = {key: value for key, value in cached.items() if key != "edited"}
             return jobs.add(replace(job, status=JobStatus.COMPLETED, result=cached, cached=True), digest).to_dict()
         try:
             jobs.add(job, digest, max_unfinished=max_unfinished_jobs)
@@ -361,14 +364,34 @@ def create_app(
         return {"id": job.id, "status": job.status.value, "finished": job.status.finished,
                 "updated_at": job.updated_at.isoformat()}
 
-    @app.get("/api/transcriptions/{job_id}/result")
-    def read_result(job_id: str) -> dict[str, Any]:
-        job = get_job(job_id)
+    def finished_result(job: Job) -> dict[str, Any]:
         if job.status is JobStatus.FAILED and job.error is not None:
             raise ApiError(409, job.error.code, job.error.message)
         if job.result is None:
             raise ApiError(409, "not_ready", f"The tab isn't ready yet (status: {job.status.value}).")
-        return {"id": job.id, **job.result}
+        return job.result
+
+    @app.get("/api/transcriptions/{job_id}/result")
+    def read_result(job_id: str) -> dict[str, Any]:
+        job = get_job(job_id)
+        return {"id": job.id, **finished_result(job)}
+
+    @app.patch("/api/transcriptions/{job_id}/notes")
+    def edit_notes(job_id: str, edit: Annotated[dict[str, Any], Body()]) -> dict[str, Any]:
+        """Save corrections: one position per note, or ``{"positions": null}`` to go back to Fretly's tab."""
+        job = get_job(job_id)
+        result = dict(finished_result(job))
+        if "positions" not in edit:
+            raise ApiError(422, "invalid_edit", 'Send {"positions": [...]}, or {"positions": null} to undo the edits.')
+        if edit["positions"] is None:
+            result.pop("edited", None)
+        else:
+            try:
+                result["edited"] = edited_version(result, edit["positions"], job.settings)
+            except EditError as exc:
+                raise ApiError(422, "invalid_edit", str(exc)) from None
+        jobs.set_result(job.id, result)
+        return {"id": job.id, **result}
 
     return app
 

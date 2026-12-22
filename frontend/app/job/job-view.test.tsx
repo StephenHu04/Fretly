@@ -1,9 +1,10 @@
 import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 
 import type { Job, Stage } from "@/lib/api";
 
-import { drawn } from "@/testing/fake-alphatab";
+import { clickNote, drawn } from "@/testing/fake-alphatab";
 import { JobProgress, JobView, versionsOf } from "./job-view";
 
 vi.mock("@coderline/alphatab", () => import("@/testing/fake-alphatab"));
@@ -142,5 +143,83 @@ it("reads results saved before alternatives and beats existed", () => {
   const old = { ...RESULT, beats: undefined, alternatives: undefined };
   const versions = versionsOf(old as never);
   expect(versions).toHaveLength(1);
-  expect(versions[0].beats).toEqual([[0]]);
+  expect(versions[0].version.beats).toEqual([[0]]);
+});
+
+// Two notes: E4 on the high e string, open; G4 on it at fret 3.
+const TWO = {
+  ...RESULT,
+  tab: "e|-0-3-|",
+  notes: [
+    { start_s: 0, end_s: 0.5, pitch: 64, name: "E4", velocity: 80, string: 1, fret: 0 },
+    { start_s: 0.5, end_s: 1, pitch: 67, name: "G4", velocity: 80, string: 1, fret: 3 },
+  ],
+  beats: [[0], [1]],
+};
+const MOVED = {
+  tab: "B|-5-|", notes: [{ ...TWO.notes[0], string: 2, fret: 5 }], beats: [[0]], metrics: {},
+  positions: [{ string: 2, fret: 5 }, null], edited_at: "2026-12-21T12:00:00+00:00",
+};
+
+function sent(path: string): unknown[] {
+  const calls = (fetch as unknown as { mock: { calls: [string, RequestInit?][] } }).mock.calls;
+  return calls.filter(([url, init]) => url.endsWith(path) && init?.method === "PATCH")
+    .map(([, init]) => JSON.parse(String(init!.body)));
+}
+
+it("corrects a note clicked in the tab, and shows the corrections first", async () => {
+  serve({
+    "/api/transcriptions/j1": [Response.json(job("completed"))],
+    "/api/transcriptions/j1/result": [Response.json(TWO)],
+    "/api/transcriptions/j1/notes": [Response.json({ ...TWO, edited: MOVED })],
+  });
+  const user = userEvent.setup();
+  render(<JobProgress id="j1" />);
+  await screen.findByText("Correct a note");
+  await waitFor(() => expect(drawn.length).toBeGreaterThan(0));
+
+  clickNote(0, 0, 6); // the first beat, on alphaTab's string 6 = our high e: E4
+  const options = await screen.findByRole("group", { name: "Where E4 is played" });
+  expect(options.querySelector('[aria-pressed="true"]')?.textContent).toBe("high e string, open");
+  await user.click(screen.getByRole("button", { name: "B string, fret 5" }));
+
+  expect(sent("/notes")).toEqual([{ positions: [{ string: 2, fret: 5 }, { string: 1, fret: 3 }] }]);
+  expect(await screen.findByText("Saved.")).toBeDefined();
+  expect(screen.getByRole("button", { name: /Your corrections/ }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByLabelText("Tab", { exact: true }).textContent).toBe("B|-5-|");
+  expect(screen.getByRole("option", { name: /2\. G4 at 0\.50 s · deleted/ })).toBeDefined();
+});
+
+it("deletes a note, puts it back, and undoes all corrections", async () => {
+  serve({
+    "/api/transcriptions/j1": [Response.json(job("completed"))],
+    "/api/transcriptions/j1/result": [Response.json({ ...TWO, edited: MOVED })],
+    "/api/transcriptions/j1/notes": [Response.json({ ...TWO, edited: MOVED })],
+  });
+  const user = userEvent.setup();
+  render(<JobProgress id="j1" />);
+  await user.selectOptions(await screen.findByLabelText("Note"), "1"); // G4, deleted in the corrections
+  await user.click(screen.getByRole("button", { name: "Put it back" }));
+  await user.selectOptions(screen.getByLabelText("Note"), "0");
+  await user.click(screen.getByRole("button", { name: "Delete this note" }));
+  await user.click(screen.getByRole("button", { name: "Undo all my corrections" }));
+  expect(sent("/notes")).toEqual([
+    { positions: [{ string: 2, fret: 5 }, { string: 1, fret: 3 }] }, // G4 back where Fretly put it
+    { positions: [null, null] },
+    { positions: null },
+  ]);
+});
+
+it("says why a correction wasn't saved", async () => {
+  serve({
+    "/api/transcriptions/j1": [Response.json(job("completed"))],
+    "/api/transcriptions/j1/result": [Response.json(TWO)],
+    "/api/transcriptions/j1/notes": [Response.json({ error: { code: "invalid_edit", message: "Note 1 can't go there." } }, { status: 422 })],
+  });
+  const user = userEvent.setup();
+  render(<JobProgress id="j1" />);
+  await user.selectOptions(await screen.findByLabelText("Note"), "0");
+  await user.click(screen.getByRole("button", { name: "G string, fret 9" }));
+  expect(await screen.findByText("Note 1 can't go there.")).toBeDefined();
+  expect(screen.queryByRole("button", { name: /Your corrections/ })).toBeNull();
 });

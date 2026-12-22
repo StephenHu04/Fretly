@@ -13,6 +13,11 @@ export function toneWav(pitches: number[] = [57], noteSeconds = 1.0, rate = 2205
       samples[n * perNote + i] = Math.round((0.4 * 32767 * sample) / 1.84);
     }
   });
+  // A random value in the last two samples, too quiet to hear: every recording made is a new file,
+  // so the API never answers with a tab it made before for the same file.
+  const salt = crypto.getRandomValues(new Uint16Array(2));
+  samples[samples.length - 2] = (salt[0] % 64) - 32;
+  samples[samples.length - 1] = (salt[1] % 64) - 32;
   const data = Buffer.from(samples.buffer);
   const header = Buffer.alloc(44);
   header.write("RIFF", 0);

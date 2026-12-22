@@ -8,9 +8,9 @@ import { toneWav } from "./tone";
 /** Our error messages. Next.js adds an empty alert of its own, which announces page changes. */
 const alert = (page: Page) => page.getByRole("alert").filter({ hasText: /\S/ });
 
-// A slightly different length each run: the API hands back an earlier tab for
-// the same file and settings, and this test is about making one.
-const RECORDING = { name: "three-notes.wav", mimeType: "audio/wav", buffer: toneWav([57, 60, 64], 1 + Math.random() / 100) };
+// toneWav makes a new file each time: the API hands back an earlier tab for
+// the same file and settings, and these tests are about making one.
+const RECORDING = { name: "three-notes.wav", mimeType: "audio/wav", buffer: toneWav([57, 60, 64]) };
 
 test("a recording goes from upload to tab", async ({ page }) => {
   await page.goto("/");
@@ -73,7 +73,7 @@ test("an unknown job says so", async ({ page }) => {
 
 test("another way to play it can be picked", async ({ page }) => {
   // G3 A3 B3 C4 D4 E4: playable in open position and higher up the neck.
-  const scale = { name: "scale.wav", mimeType: "audio/wav", buffer: toneWav([55, 57, 59, 60, 62, 64], 0.6 + Math.random() / 100) };
+  const scale = { name: "scale.wav", mimeType: "audio/wav", buffer: toneWav([55, 57, 59, 60, 62, 64], 0.6) };
   await page.goto("/");
   await page.getByLabel("Recording").setInputFiles(scale);
   await page.getByRole("button", { name: "Make the tab" }).click();
@@ -89,4 +89,23 @@ test("another way to play it can be picked", async ({ page }) => {
   await expect(sheet).toHaveAttribute("aria-busy", "false");
   await page.getByText("Text version").click();
   await expect(page.getByLabel("Tab", { exact: true })).not.toHaveText(first!); // a different tab for the same notes
+});
+
+test("a note can be corrected, and the correction is saved", async ({ page }) => {
+  // One E4: Fretly puts it on the open high e string; move it to the B string, fret 5.
+  const note = { name: "one-note.wav", mimeType: "audio/wav", buffer: toneWav([64]) };
+  await page.goto("/");
+  await page.getByLabel("Recording").setInputFiles(note);
+  await page.getByRole("button", { name: "Make the tab" }).click();
+  await expect(page.getByLabel("Tablature")).toHaveAttribute("aria-busy", "false", { timeout: 150_000 });
+
+  await page.getByLabel("Note", { exact: true }).selectOption({ index: 1 });
+  await page.getByRole("button", { name: "B string, fret 5" }).click();
+  await expect(page.getByText("Saved.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Your corrections/ })).toHaveAttribute("aria-pressed", "true");
+
+  await page.reload(); // saved on the server, not just on the page
+  await expect(page.getByRole("button", { name: /Your corrections/ })).toHaveAttribute("aria-pressed", "true");
+  await page.getByText("Text version").click();
+  await expect(page.getByLabel("Tab", { exact: true })).toContainText("B|-5-|");
 });

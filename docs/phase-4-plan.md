@@ -59,7 +59,7 @@ command line and the API always give the same tab.
   `make_tab.py --profile` gave identical tabs on `no_chord1` and `no_chord4`.
   It doesn't work with chords yet.
 
-### 4.4 Persistence and storage ✅ (the editor's part comes with Phase 5)
+### 4.4 Persistence and storage ✅ (the editor's part came with Phase 5)
 - ✅ Jobs survive a restart: SQLite in the storage folder (decision 034).
   The cached results come from the same table, and jobs a restart cut off
   are marked failed (`interrupted`).
@@ -70,7 +70,7 @@ command line and the API always give the same tab.
 - ✅ Recordings are kept in a local folder or S3 behind one interface, and
   `POST /api/transcriptions/{id}/remake` makes a new tab from one with other
   settings (decision 036).
-- `PATCH /api/transcriptions/{id}/tab` for the editor's corrections (Phase 5).
+- `PATCH /api/transcriptions/{id}/notes` for the editor's corrections: done in Phase 5 (decision 041).
 
 ### 4.5 Scale, only if needed
 - Redis with RQ or Celery for several workers; live progress over SSE.

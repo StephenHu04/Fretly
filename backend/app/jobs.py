@@ -179,6 +179,16 @@ class JobStore:
             )
             return job
 
+    def set_result(self, job_id: str, result: dict[str, Any]) -> Job:
+        """Replace a finished job's result, keeping ``updated_at``: edits don't extend how long a job is kept."""
+        with self._lock:
+            row = self._db.execute("SELECT job FROM jobs WHERE id = ?", (job_id,)).fetchone()
+            if row is None:
+                raise KeyError(job_id)
+            job = replace(_from_json(row[0]), result=result)
+            self._db.execute("UPDATE jobs SET job = ? WHERE id = ?", (_to_json(job), job_id))
+            return job
+
     def find_result(self, digest: str, settings: TabSettings) -> dict[str, Any] | None:
         """The result of the latest completed job for the same upload and settings, if any."""
         with self._lock:

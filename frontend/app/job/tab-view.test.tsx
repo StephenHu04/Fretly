@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { behaviour, drawn } from "@/testing/fake-alphatab";
-import { TabView } from "./tab-view";
+import { noteIndex, TabView } from "./tab-view";
 
 vi.mock("@coderline/alphatab", () => import("@/testing/fake-alphatab"));
 
@@ -35,4 +35,16 @@ it("shows the text tab when alphaTab can't draw it", async () => {
   expect(await screen.findByText(/couldn't be drawn here/)).toBeDefined();
   expect(screen.queryByLabelText("Tablature")).toBeNull();
   expect(screen.getByText("Text version").closest("details")?.open).toBe(true);
+});
+
+it("finds the note alphaTab says was clicked", () => {
+  const version = {
+    notes: [VERSION.notes[0], { ...VERSION.notes[1], string: 3 }, ...Array.from({ length: 4 }, () => VERSION.notes[0])],
+    beats: [[0, 1], [2], [3], [4], [5]],
+  };
+  expect(noteIndex(version, 0, 0, 6)).toBe(0); // alphaTab's string 6 is our string 1
+  expect(noteIndex(version, 0, 0, 4)).toBe(1); // ... and 4 is our 3
+  expect(noteIndex(version, 1, 0, 6)).toBe(5); // bar 2, beat 1: the fifth beat
+  expect(noteIndex(version, 0, 0, 1)).toBeUndefined(); // no note on that string there
+  expect(noteIndex(version, 3, 0, 6)).toBeUndefined(); // past the end
 });

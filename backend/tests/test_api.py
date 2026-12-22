@@ -729,3 +729,95 @@ def test_cors_origins_come_from_the_environment(
         assert client.get("/api/health", headers={"Origin": origin}).headers["access-control-allow-origin"] == origin
     monkeypatch.delenv("FRETLY_CORS_ORIGINS")
     assert "access-control-allow-origin" not in client_for().get("/api/health", headers={"Origin": WEB_APP}).headers
+
+
+E4_NOTE = {"start_s": 0.0, "end_s": 0.5, "pitch": 64, "velocity": 80, "name": "E4", "string": 1, "fret": 0}
+G4_NOTE = {"start_s": 0.5, "end_s": 1.0, "pitch": 67, "velocity": 80, "name": "G4", "string": 1, "fret": 3}
+
+
+def two_note_tab(*_: Any, **__: Any) -> dict[str, Any]:
+    return {"tab": "e|-0-3-|", "notes": [E4_NOTE, G4_NOTE], "beats": [[0], [1]], "alternatives": [],
+            "unplayable": [], "removed": {}, "detected": 2, "metrics": {}}
+
+
+def finished_job(client: TestClient, write_tone: WriteTone, **kwargs: Any) -> str:
+    return f"/api/transcriptions/{upload(client, write_tone(**kwargs)).json()['id']}"
+
+
+def test_corrections_are_saved_and_kept_beside_fretly_s_tab(
+    client_for: Callable[..., TestClient], write_tone: WriteTone
+) -> None:
+    client = client_for(tab_maker=two_note_tab)
+    url = finished_job(client, write_tone)
+    response = client.patch(f"{url}/notes", json={"positions": [{"string": 2, "fret": 5}, None]})
+    assert response.status_code == 200, response.text
+    edited = response.json()["edited"]
+    assert [(n["string"], n["fret"]) for n in edited["notes"]] == [(2, 5)]
+    saved = client.get(f"{url}/result").json()
+    assert saved["edited"] == edited
+    assert saved["tab"] == "e|-0-3-|"  # Fretly's own tab is still there
+
+    undone = client.patch(f"{url}/notes", json={"positions": None})
+    assert undone.status_code == 200 and "edited" not in undone.json()
+    assert "edited" not in client.get(f"{url}/result").json()
+
+
+def test_bad_corrections_are_refused_and_change_nothing(
+    client_for: Callable[..., TestClient], write_tone: WriteTone
+) -> None:
+    client = client_for(tab_maker=two_note_tab)
+    url = finished_job(client, write_tone)
+    wrong = client.patch(f"{url}/notes", json={"positions": [{"string": 1, "fret": 5}, None]})
+    assert wrong.status_code == 422 and wrong.json()["error"]["code"] == "invalid_edit"
+    assert "can't be played on string 1, fret 5" in wrong.json()["error"]["message"]
+    missing = client.patch(f"{url}/notes", json={"notes": []})
+    assert missing.status_code == 422 and missing.json()["error"]["code"] == "invalid_edit"
+    not_json = client.patch(f"{url}/notes", content=b"positions", headers={"Content-Type": "application/json"})
+    assert not_json.status_code == 422
+    assert "edited" not in client.get(f"{url}/result").json()
+    assert client.patch("/api/transcriptions/nope/notes", json={"positions": None}).status_code == 404
+
+
+def test_a_running_job_cannot_be_corrected(client_for: Callable[..., TestClient], write_tone: WriteTone) -> None:
+    client = client_for(executor=Never(), tab_maker=two_note_tab)
+    url = finished_job(client, write_tone)
+    response = client.patch(f"{url}/notes", json={"positions": None})
+    assert response.status_code == 409 and response.json()["error"]["code"] == "not_ready"
+
+
+def test_corrections_are_not_handed_to_the_next_upload_of_the_same_file(
+    client_for: Callable[..., TestClient], write_tone: WriteTone
+) -> None:
+    client = client_for(tab_maker=two_note_tab)
+    clip = write_tone()
+    first = upload(client, clip).json()["id"]
+    client.patch(f"/api/transcriptions/{first}/notes", json={"positions": [None, None]})
+    again = upload(client, clip).json()
+    assert again["cached"]
+    result = client.get(f"/api/transcriptions/{again['id']}/result").json()
+    assert "edited" not in result and len(result["notes"]) == 2
+    assert "edited" in client.get(f"/api/transcriptions/{first}/result").json()  # still the first player's
+
+
+def test_correcting_a_job_does_not_extend_how_long_it_is_kept(
+    client_for: Callable[..., TestClient], write_tone: WriteTone
+) -> None:
+    client = client_for(tab_maker=two_note_tab)
+    url = finished_job(client, write_tone)
+    before = client.get(url).json()["updated_at"]
+    client.patch(f"{url}/notes", json={"positions": [None, None]})
+    assert client.get(url).json()["updated_at"] == before
+
+
+def test_corrections_can_be_sent_from_the_web_app(client_for: Callable[..., TestClient]) -> None:
+    client = client_for(cors_origins=[WEB_APP])
+    preflight = client.options("/api/transcriptions/abc/notes", headers={
+        "Origin": WEB_APP, "Access-Control-Request-Method": "PATCH", "Access-Control-Request-Headers": "content-type"})
+    assert preflight.status_code == 200 and "PATCH" in preflight.headers["access-control-allow-methods"]
+
+
+def test_a_huge_correction_is_refused_from_its_headers(client_for: Callable[..., TestClient]) -> None:
+    client = client_for(max_upload_bytes=10)
+    response = client.patch("/api/transcriptions/abc/notes", content=b"x" * 100_000,
+                            headers={"Content-Type": "application/json"})
+    assert response.status_code == 413
