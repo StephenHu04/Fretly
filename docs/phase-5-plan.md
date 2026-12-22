@@ -4,7 +4,7 @@
 recording, follow its job, see the tab, correct it, save the corrections and
 export it. The browser never runs the model.
 
-**Status:** started 2026-12-21. 5.1 done.
+**Status:** started 2026-12-21. 5.1 and 5.2 done.
 
 **Approach.**
 - **Stack:** Next.js 16 with TypeScript, as the spec recommends, in
@@ -28,11 +28,15 @@ export it. The browser never runs the model.
   `FRETLY_CORS_ORIGINS`; none by default.
 - CI: a `frontend` job.
 
-### 5.2 Upload and progress
+### 5.2 Upload and progress ✅
 - Choose a file (or drop it), hear it before sending, and choose the
   settings: max fret, style, chords, sound profile.
-- Submit, then show each stage while polling `/status`. Failures show the
-  API's message; a busy server says to try again.
+- Submit, then show each stage while polling the job once a second (the job
+  rather than `/status`, as it also has the file name, settings and error).
+  Failures show the API's message; a busy server says to try again. If the
+  server drops out, the page keeps trying.
+- The settings are remembered in the browser. The job page is `/job?id=…`, so
+  it can be reloaded or bookmarked. Until 5.3 it shows the text tab.
 
 ### 5.3 Tab display (alphaTab)
 - The backend also returns the tab as alphaTex, alphaTab's text format, made

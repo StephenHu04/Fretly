@@ -1,12 +1,19 @@
+import { Suspense } from "react";
+
 import { ServerStatus } from "./server-status";
-import styles from "./page.module.css";
+import { UploadForm } from "./upload-form";
 
 export default function Home() {
   return (
-    <main className={styles.main}>
-      <h1>Fretly</h1>
-      <p>Guitar recordings to tablature.</p>
+    <>
+      <p>
+        Upload a recording of one guitar. Fretly finds the notes and chooses a string and fret for each one. The
+        notes are placed in order, without rhythm yet.
+      </p>
       <ServerStatus />
-    </main>
+      <Suspense fallback={<p>Loading the form…</p>}>
+        <UploadForm />
+      </Suspense>
+    </>
   );
 }

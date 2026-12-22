@@ -29,4 +29,6 @@ In PowerShell, set it first: `$env:FRETLY_CORS_ORIGINS = "http://localhost:3000"
 | `npm test` | Vitest (jsdom, Testing Library) |
 | `npm run build` | the static site, in `out/` |
 
-`lib/api.ts` is the typed API client. Pages are in `app/`.
+Pages are in `app/`: the upload form on `/`, and a job's progress and tab on
+`/job?id=…`. `lib/api.ts` is the typed API client; `lib/saved-settings.ts`
+keeps the form's choices in this browser (`localStorage`).

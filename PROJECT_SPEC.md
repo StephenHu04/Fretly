@@ -485,10 +485,10 @@ Acceptance criteria:
 Tasks:
 
 - [x] Create a React/Next.js TypeScript application.
-- [ ] Build an audio upload interface.
-- [ ] Add audio preview and playback.
-- [ ] Submit transcription jobs.
-- [ ] Display processing stages.
+- [x] Build an audio upload interface.
+- [ ] Add audio preview and playback. (Preview before upload is done; playback beside the tab is milestone 5.6.)
+- [x] Submit transcription jobs.
+- [x] Display processing stages.
 - [ ] Display tablature using alphaTab.
 - [ ] Add basic note/string/fret correction.
 - [ ] Save edits through the backend.

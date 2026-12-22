@@ -6,5 +6,6 @@ export default defineConfig({
   resolve: { tsconfigPaths: true }, // the "@/..." imports from tsconfig.json
   test: {
     environment: "jsdom",
+    setupFiles: ["./vitest.setup.ts"],
   },
 });
