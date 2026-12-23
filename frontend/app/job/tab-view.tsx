@@ -25,6 +25,7 @@ export function TabView({
   const host = useRef<HTMLDivElement>(null);
   const [drawing, setDrawing] = useState<Drawing>("drawing");
   const clicked = useRef(onNoteClick);
+  const printer = useRef<{ print(): void } | null>(null);
   useEffect(() => {
     clicked.current = onNoteClick; // the latest, without drawing the tab again
   }, [onNoteClick]);
@@ -50,6 +51,7 @@ export function TabView({
           player: { enablePlayer: false },
         });
         api = tab;
+        printer.current = tab;
         tab.renderFinished.on(() => live && setDrawing("drawn"));
         tab.error.on(() => live && setDrawing("failed"));
         tab.noteMouseDown.on((note) => {
@@ -61,6 +63,7 @@ export function TabView({
       .catch(() => live && setDrawing("failed"));
     return () => {
       live = false;
+      printer.current = null;
       api?.destroy();
     };
   }, [version]);
@@ -72,6 +75,12 @@ export function TabView({
           <div ref={host} />
           {drawing === "drawing" && <p className={styles.muted}>Drawing the tab…</p>}
         </div>
+      )}
+      {drawing === "drawn" && (
+        // alphaTab's print view: a page-sized copy in a new window, which the browser can print or save as PDF.
+        <button type="button" className={styles.print} onClick={() => printer.current?.print()}>
+          Print or save as PDF
+        </button>
       )}
       {drawing === "failed" && <p className={styles.muted}>The tab couldn&apos;t be drawn here, so here it is as text.</p>}
       <details className={styles.text} open={drawing === "failed"}>

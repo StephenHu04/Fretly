@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError, API_URL, createTranscription, deleteJob, getStatus, health, remake } from "./api";
+import { ApiError, API_URL, createTranscription, deleteJob, exportUrl, getStatus, health, remake } from "./api";
 
 function answer(status: number, body?: unknown) {
   return vi.fn(async () => new Response(body === undefined ? null : JSON.stringify(body), { status }));
@@ -61,4 +61,8 @@ it("remakes a job with only the settings given", async () => {
   expect(url).toBe(`${API_URL}/api/transcriptions/j1/remake`);
   const body = init.body as FormData;
   expect([...body.keys()]).toEqual(["style"]); // null means "leave it", so it isn't sent
+});
+
+it("builds download links", () => {
+  expect(exportUrl("a/b", "midi", "option-2")).toBe(`${API_URL}/api/transcriptions/a%2Fb/export?format=midi&version=option-2`);
 });

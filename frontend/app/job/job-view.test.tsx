@@ -223,3 +223,22 @@ it("says why a correction wasn't saved", async () => {
   expect(await screen.findByText("Note 1 can't go there.")).toBeDefined();
   expect(screen.queryByRole("button", { name: /Your corrections/ })).toBeNull();
 });
+
+it("downloads whichever version is shown", async () => {
+  const alternative = { ...TWO, tab: "B|-5-8-|", alternatives: undefined };
+  serve({
+    "/api/transcriptions/j1": [Response.json(job("completed"))],
+    "/api/transcriptions/j1/result": [Response.json({ ...TWO, alternatives: [alternative], edited: MOVED })],
+  });
+  const user = userEvent.setup();
+  render(<JobProgress id="j1" />);
+  const links = () => screen.getByRole("group", { name: "Download this version" }).querySelectorAll("a");
+  await screen.findByRole("group", { name: "Download this version" });
+  expect([...links()].map((a) => new URL(a.href).search)).toEqual([
+    "?format=txt&version=edited", "?format=midi&version=edited", // the corrections are shown first
+  ]);
+  await user.click(screen.getByRole("button", { name: /Option 2/ }));
+  expect(new URL(links()[1].href).search).toBe("?format=midi&version=option-2");
+  expect(new URL(links()[1].href).pathname).toBe("/api/transcriptions/j1/export");
+  expect(screen.getByText(/Download “Option 2”/)).toBeDefined();
+});

@@ -1,6 +1,8 @@
 // The web app and the API together, in a real browser: the paths a user
 // takes. Details are left to the Vitest and pytest suites; these check that
 // the pieces fit (decision 039).
+import { readFileSync } from "node:fs";
+
 import { expect, type Page, test } from "@playwright/test";
 
 import { toneWav } from "./tone";
@@ -108,4 +110,22 @@ test("a note can be corrected, and the correction is saved", async ({ page }) =>
   await expect(page.getByRole("button", { name: /Your corrections/ })).toHaveAttribute("aria-pressed", "true");
   await page.getByText("Text version").click();
   await expect(page.getByLabel("Tab", { exact: true })).toContainText("B|-5-|");
+});
+
+test("the tab downloads as text and as MIDI", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Recording").setInputFiles(RECORDING);
+  await page.getByRole("button", { name: "Make the tab" }).click();
+  await expect(page.getByLabel("Tablature")).toHaveAttribute("aria-busy", "false", { timeout: 150_000 });
+
+  const [text] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Text (.txt)" }).click()]);
+  expect(text.suggestedFilename()).toBe("three-notes-tab.txt");
+  const content = readFileSync((await text.path())!, "utf8");
+  expect(content.split("\n").map((line) => line.slice(0, 2))).toEqual(["e|", "B|", "G|", "D|", "A|", "E|"]);
+
+  const [midi] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "MIDI (.mid)" }).click()]);
+  expect(midi.suggestedFilename()).toBe("three-notes-tab.mid");
+  expect(readFileSync((await midi.path())!).subarray(0, 4).toString()).toBe("MThd"); // a standard MIDI file
+
+  await expect(page.getByRole("button", { name: "Print or save as PDF" })).toBeVisible();
 });

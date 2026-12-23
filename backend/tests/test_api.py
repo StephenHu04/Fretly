@@ -821,3 +821,53 @@ def test_a_huge_correction_is_refused_from_its_headers(client_for: Callable[...,
     response = client.patch("/api/transcriptions/abc/notes", content=b"x" * 100_000,
                             headers={"Content-Type": "application/json"})
     assert response.status_code == 413
+
+
+def test_a_tab_downloads_as_text_and_as_midi(client_for: Callable[..., TestClient], write_tone: WriteTone) -> None:
+    import io
+
+    import mido
+
+    client = client_for(tab_maker=two_note_tab)
+    url = finished_job(client, write_tone, name="My Song (take 2).wav")
+    text = client.get(f"{url}/export")
+    assert text.status_code == 200 and text.text == "e|-0-3-|"
+    assert text.headers["content-type"] == "text/plain; charset=utf-8"
+    assert text.headers["content-disposition"] == 'attachment; filename="My_Song_take_2-tab.txt"'
+
+    midi = client.get(f"{url}/export", params={"format": "midi"})
+    assert midi.headers["content-type"] == "audio/midi"
+    assert midi.headers["content-disposition"] == 'attachment; filename="My_Song_take_2-tab.mid"'
+    played = [(m.channel, m.note) for m in mido.MidiFile(file=io.BytesIO(midi.content))
+              if m.type == "note_on" and m.velocity > 0]
+    assert played == [(0, 64), (0, 67)]  # both on the high e string: channel 1
+
+
+def test_any_version_shown_can_be_downloaded(client_for: Callable[..., TestClient], write_tone: WriteTone) -> None:
+    alternative = {"tab": "B|-5-8-|", "notes": [{**E4_NOTE, "string": 2, "fret": 5}, {**G4_NOTE, "string": 2, "fret": 8}],
+                   "beats": [[0], [1]], "metrics": {}}
+
+    def with_option(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        return {**two_note_tab(*args, **kwargs), "alternatives": [alternative]}
+
+    client = client_for(tab_maker=with_option)
+    url = finished_job(client, write_tone)
+    option = client.get(f"{url}/export", params={"version": "option-2"})
+    assert option.text == "B|-5-8-|" and option.headers["content-disposition"].endswith('-tab-option-2.txt"')
+    assert client.get(f"{url}/export", params={"version": "edited"}).status_code == 404  # nothing corrected yet
+
+    client.patch(f"{url}/notes", json={"positions": [{"string": 2, "fret": 5}, None]})
+    edited = client.get(f"{url}/export", params={"version": "edited", "format": "midi"})
+    assert edited.status_code == 200 and edited.headers["content-disposition"].endswith('-tab-edited.mid"')
+
+    for missing in ("option-3", "option-1", "option-x", "nonsense"):
+        response = client.get(f"{url}/export", params={"version": missing})
+        assert response.status_code == 404 and response.json()["error"]["code"] == "version_not_found"
+    assert client.get(f"{url}/export", params={"format": "pdf"}).status_code == 422
+
+
+def test_only_finished_jobs_can_be_downloaded(client_for: Callable[..., TestClient], write_tone: WriteTone) -> None:
+    client = client_for(executor=Never(), tab_maker=two_note_tab)
+    url = finished_job(client, write_tone)
+    assert client.get(f"{url}/export").status_code == 409
+    assert client.get("/api/transcriptions/nope/export").status_code == 404

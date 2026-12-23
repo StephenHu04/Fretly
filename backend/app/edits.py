@@ -24,7 +24,8 @@ class EditError(ValueError):
     """The corrections don't fit the tab. The message is safe to show."""
 
 
-def _note(data: dict[str, Any]) -> NoteEvent:
+def note_from_dict(data: dict[str, Any]) -> NoteEvent:
+    """A note as the API stores it (``NoteEvent.to_dict``, maybe with a string and fret), back as a NoteEvent."""
     return NoteEvent(float(data["start_s"]), float(data["end_s"]), int(data["pitch"]), int(data["velocity"]))
 
 
@@ -48,7 +49,7 @@ def _position(value: Any, index: int, note: NoteEvent, fretboard: Fretboard) -> 
 
 def edited_version(result: dict[str, Any], positions: Any, settings: TabSettings) -> dict[str, Any]:
     """The corrected tab, for ``result["edited"]``. Raises EditError if a position doesn't fit."""
-    notes = [_note(n) for n in result["notes"]]
+    notes = [note_from_dict(n) for n in result["notes"]]
     if not isinstance(positions, list) or len(positions) != len(notes):
         raise EditError(f"Give one position per note: this tab has {len(notes)}.")
     fretboard = Fretboard(max_fret=settings.max_fret)
@@ -57,7 +58,7 @@ def edited_version(result: dict[str, Any], positions: Any, settings: TabSettings
         for i, (note, value) in enumerate(zip(notes, positions, strict=True))
         if (position := _position(value, i, note, fretboard)) is not None
     ]
-    unplayable = [_note(n) for n in result.get("unplayable", [])]
+    unplayable = [note_from_dict(n) for n in result.get("unplayable", [])]
     assignment = Assignment(placed, unplayable)
     return {
         "tab": render_tab(assignment, fretboard),

@@ -4,7 +4,7 @@
 recording, follow its job, see the tab, correct it, save the corrections and
 export it. The browser never runs the model.
 
-**Status:** started 2026-12-21. 5.1 to 5.4 done.
+**Status:** started 2026-12-21. 5.1 to 5.5 done.
 
 **Approach.**
 - **Stack:** Next.js 16 with TypeScript, as the spec recommends, in
@@ -57,9 +57,10 @@ export it. The browser never runs the model.
   position, then remakes the tab text, columns and metrics. The corrections
   are kept beside Fretly's tab, as "Your corrections" (decision 041).
 
-### 5.5 Export
+### 5.5 Export ✅
 - Text tab (`.txt`) and MIDI with each string on its own channel, both made
-  by the backend. PDF through alphaTab's print view if it works well enough.
+  by the backend, for whichever version is shown. PDF through alphaTab's print
+  view, which prints cleanly (decision 042).
 
 ### 5.6 Playback (if time allows)
 - Play the recording while the current note is highlighted, using the notes'

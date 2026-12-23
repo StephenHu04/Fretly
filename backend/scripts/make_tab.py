@@ -17,6 +17,7 @@ Usage:
     python scripts/make_tab.py clip.m4a --list-notes      # numbers for --pin
     python scripts/make_tab.py clip.m4a --start-fret 5 --pin 3:G5
     python scripts/make_tab.py clip.m4a --profile ../samples/calibration/profile.json  # string from sound
+    python scripts/make_tab.py clip.m4a --midi-out clip-tab.mid  # MIDI, one channel per string
 """
 
 from __future__ import annotations
@@ -37,6 +38,7 @@ from tab.alternatives import alternatives
 from tab.assign import Assigner, Assignment, assign_lowest_fret
 from tab.cleanup import clean_notes
 from tab.cli import add_filter_flags, add_max_fret, add_profile, enabled_filters, fretboard_from, profile_from
+from tab.export import tab_midi
 from tab.fretboard import Fretboard, Position
 from tab.metrics import PlayabilityMetrics, measure
 from tab.optimizer import STYLES, assign_optimized
@@ -105,6 +107,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--onset-threshold", type=float, default=0.5, help="Audio only")
     parser.add_argument("--frame-threshold", type=float, default=0.3, help="Audio only")
     parser.add_argument("--json", action="store_true", help="Print JSON output")
+    parser.add_argument("--midi-out", type=Path, metavar="FILE",
+                        help="Also write the tab as MIDI, one channel per string (the optimizer's choice)")
     args = parser.parse_args(argv)
     if args.alternatives < 1:
         parser.error("--alternatives must be at least 1")
@@ -175,6 +179,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error [invalid_hint]: {exc}", file=sys.stderr)
         return 1
     metrics = {m: measure(a, chords=args.chords) for m, a in assignments.items()}
+    if args.midi_out:
+        # The same file as the API's export (decision 042): the optimizer's choice, or the only tab made.
+        chosen = assignments.get("optimized") or next(iter(assignments.values()))
+        try:
+            args.midi_out.write_bytes(tab_midi(chosen, fretboard))
+        except OSError as exc:
+            print(f"error [midi_out]: can't write {args.midi_out}: {exc.strerror}", file=sys.stderr)
+            return 1
+        source["midi_out"] = str(args.midi_out)
     tabs = {m: render_tab(a, fretboard, args.width) for m, a in assignments.items()}
 
     if args.json:
@@ -201,6 +214,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Input: {src.name} (MIDI)")
     if profile:
         print(f"Strings from sound: {args.profile.name}")
+    if args.midi_out:
+        print(f"MIDI written to {args.midi_out} (one channel per string)")
     removed = ", ".join(
         f"{len(ns)} {reason.replace('_', ' ')}{'s' if len(ns) > 1 else ''}"
         for reason, ns in cleanup.removed.items()

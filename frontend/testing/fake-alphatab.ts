@@ -22,6 +22,7 @@ export class AlphaTabApi {
   error = new Emitter();
   noteMouseDown = new Emitter();
   destroy = vi.fn();
+  print = vi.fn();
   constructor(readonly element: HTMLElement, readonly options: unknown) {}
   tex(tex: string) {
     drawn.push({ tex, element: this.element, api: this });

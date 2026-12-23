@@ -203,3 +203,26 @@ def test_chords_turn_off_the_single_note_filters() -> None:
     args.split_filter = True
     assert enabled_filters(args, chords=True)["split_notes"]
     assert not enabled_filters(args, audio=False)["split_notes"]
+
+
+def test_midi_out_writes_the_api_s_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    import io
+
+    import mido
+
+    midi = write_midi(tmp_path / "in.mid", [(0.0, 0.5, 64, 80), (0.5, 1.0, 59, 80)])  # E4, B3
+    out = tmp_path / "tab.mid"
+    assert main([str(midi), "--midi-out", str(out)]) == 0
+    assert f"MIDI written to {out}" in capsys.readouterr().out
+    played = [(m.channel, m.note) for m in mido.MidiFile(file=io.BytesIO(out.read_bytes()))
+              if m.type == "note_on" and m.velocity > 0]
+    assert played == [(0, 64), (1, 59)]  # open high e, then open B: one channel per string
+
+    assert main([str(midi), "--method", "baseline", "--json", "--midi-out", str(out)]) == 0
+    assert json.loads(capsys.readouterr().out)["source"]["midi_out"] == str(out)
+
+
+def test_midi_out_reports_a_file_it_cannot_write(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    midi = write_midi(tmp_path / "in.mid", [(0.0, 0.5, 64, 80)])
+    assert main([str(midi), "--midi-out", str(tmp_path)]) == 1  # a folder, not a file
+    assert "error [midi_out]" in capsys.readouterr().err

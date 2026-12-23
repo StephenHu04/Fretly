@@ -36,7 +36,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 
-from app.edits import EditError, edited_version
+from app.edits import EditError, edited_version, note_from_dict
 from app.jobs import Job, JobError, JobStatus, JobStore, QueueFull
 from app.recordings import LocalRecordings, Recordings, RecordingsError, S3Recordings
 from app.service import make_tab
@@ -44,7 +44,9 @@ from app.settings import PROFILE_ID, TabSettings
 from pipeline.audio_validation import DEFAULT_MAX_FILE_BYTES, SUPPORTED_EXTENSIONS, validate_audio
 from pipeline.errors import PipelineError
 from pipeline.transcribe import PredictFn, load_model_predict
-from tab.fretboard import DEFAULT_MAX_FRET, STANDARD_TUNING
+from tab.assign import Assignment, TabNote
+from tab.export import tab_midi
+from tab.fretboard import DEFAULT_MAX_FRET, STANDARD_TUNING, Fretboard, Position
 from tab.string_model import Profile
 
 log = logging.getLogger(__name__)
@@ -375,6 +377,38 @@ def create_app(
     def read_result(job_id: str) -> dict[str, Any]:
         job = get_job(job_id)
         return {"id": job.id, **finished_result(job)}
+
+    @app.get("/api/transcriptions/{job_id}/export")
+    def export(job_id: str, format: Literal["txt", "midi"] = "txt", version: str = "fretly") -> Response:
+        """Download one version of the tab (decision 042).
+
+        ``version`` is ``fretly`` (Fretly's choice), ``edited`` (the player's corrections) or
+        ``option-2``, ``option-3`` (the alternatives, numbered as the web app shows them).
+        """
+        job = get_job(job_id)
+        result = finished_result(job)
+        if version == "fretly":
+            chosen = result
+        elif version == "edited":
+            chosen = result.get("edited")
+        elif match := re.fullmatch(r"option-(\d+)", version):
+            alternatives = result.get("alternatives", [])
+            index = int(match[1]) - 2
+            chosen = alternatives[index] if 0 <= index < len(alternatives) else None
+        else:
+            chosen = None
+        if chosen is None:
+            raise ApiError(404, "version_not_found", f"This tab has no version called {version!r}.")
+
+        stem = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(job.filename).stem).strip("._") or "fretly"
+        name = f"{stem}-tab" + ("" if version == "fretly" else f"-{version}")
+        if format == "txt":
+            body, media_type, name = chosen["tab"].encode(), "text/plain; charset=utf-8", f"{name}.txt"
+        else:
+            notes = [TabNote(note_from_dict(n), Position(n["string"], n["fret"])) for n in chosen["notes"]]
+            body = tab_midi(Assignment(notes, []), Fretboard(max_fret=job.settings.max_fret))
+            media_type, name = "audio/midi", f"{name}.mid"
+        return Response(body, media_type=media_type, headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
     @app.patch("/api/transcriptions/{job_id}/notes")
     def edit_notes(job_id: str, edit: Annotated[dict[str, Any], Body()]) -> dict[str, Any]:

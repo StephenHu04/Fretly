@@ -492,7 +492,7 @@ Tasks:
 - [x] Display tablature using alphaTab.
 - [x] Add basic note/string/fret correction.
 - [x] Save edits through the backend.
-- [ ] Add supported MIDI/PDF exports.
+- [x] Add supported MIDI/PDF exports.
 
 Acceptance criteria:
 

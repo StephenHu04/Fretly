@@ -21,7 +21,7 @@ measurement, are in [docs/evaluation.md](docs/evaluation.md).
 | 2. Audio → notes (Basic Pitch) | Done |
 | 3. Tablature engine | Done except chords (milestone 3.9), which wait for chord recordings ([plan](docs/phase-3-plan.md)) |
 | 4. API and background jobs | Done: jobs in SQLite, recordings in S3, sound profiles, saved corrections. Redis and a load test only if needed ([plan](docs/phase-4-plan.md)) |
-| 5. Web app and tab editor | Started: upload a recording in the browser, follow its stages, see the tab drawn by alphaTab, pick another way to play it and correct notes ([plan](docs/phase-5-plan.md), [frontend](frontend/README.md)) |
+| 5. Web app and tab editor | Started: upload a recording in the browser, follow its stages, see the tab drawn by alphaTab, pick another way to play it, correct notes and export it ([plan](docs/phase-5-plan.md), [frontend](frontend/README.md)) |
 | 6. Evaluation, polish, deployment | Not started. A practice deploy runs on AWS EC2 ([deploy/aws-ec2](deploy/aws-ec2/README.md), decision 033) |
 
 ## Documents
@@ -105,6 +105,7 @@ python scripts/make_tab.py ../samples/audio_clips/no_chord1.m4a       # audio ->
 python scripts/make_tab.py clip.mid                                   # MIDI -> tab
 python scripts/make_tab.py clip.m4a --max-fret 19                     # neck length; most classical guitars
 python scripts/make_tab.py clip.m4a --profile profile.json            # tell strings apart by sound (see below)
+python scripts/make_tab.py clip.m4a --midi-out clip-tab.mid           # also write MIDI, one channel per string
 python scripts/make_tab.py clip.m4a --style lead                      # open, balanced (default) or lead
 python scripts/make_tab.py clip.m4a --alternatives 3                  # several tabs to choose from
 python scripts/make_tab.py clip.m4a --list-notes                      # number the notes...
@@ -223,6 +224,7 @@ uvicorn app.main:app --reload      # http://localhost:8000/docs lists the endpoi
 | POST | `/api/transcriptions/{id}/remake` | A new job from the same recording with other settings, without uploading it again |
 | POST | `/api/profiles` | Store a sound profile (`calibrate.py`'s JSON, form field `file`); returns its `id` |
 | GET | `/api/profiles/{id}` | A stored profile's tuning and calibration details |
+| GET | `/api/transcriptions/{id}/export` | Download a version as `format=txt` or `midi` (one channel per string); `version=fretly`, `edited` or `option-2`… |
 | PATCH | `/api/transcriptions/{id}/notes` | Save corrections: one position per note (`{"string": 2, "fret": 5}`, or `null` to delete it); `{"positions": null}` undoes them |
 | DELETE | `/api/transcriptions/{id}` | Delete a finished job, its result and its recording (204; 409 while it's running) |
 

@@ -8,6 +8,7 @@ import { describePosition } from "@/lib/alphatex";
 import {
   ApiError,
   editNotes,
+  exportUrl,
   getJob,
   getResult,
   type Job,
@@ -169,6 +170,8 @@ function Stages({ current }: { current: Stage }) {
 
 export interface Shown {
   label: string;
+  /** The API's name for this version, for downloads. */
+  exportName: string;
   version: TabVersion;
   /** One position per note of the result, null where deleted: what an edit starts from. */
   positions: (Position | null)[];
@@ -188,13 +191,18 @@ export function versionsOf(result: TabResult): Shown[] {
     original: v.notes.map((_, i) => i),
   });
   const versions: Shown[] = [
-    { label: "Fretly's choice", version: withBeats(result), ...whole(result) },
-    ...(result.alternatives ?? []).map((v, i) => ({ label: `Option ${i + 2}`, version: withBeats(v), ...whole(v) })),
+    { label: "Fretly's choice", exportName: "fretly", version: withBeats(result), ...whole(result) },
+    ...(result.alternatives ?? []).map((v, i) => ({
+      label: `Option ${i + 2}`,
+      exportName: `option-${i + 2}`,
+      version: withBeats(v),
+      ...whole(v),
+    })),
   ];
   if (result.edited) {
     const { positions } = result.edited;
     const original = positions.flatMap((p, i) => (p ? [i] : []));
-    versions.unshift({ label: "Your corrections", version: result.edited, positions, original });
+    versions.unshift({ label: "Your corrections", exportName: "edited", version: result.edited, positions, original });
   }
   return versions;
 }
@@ -259,6 +267,16 @@ function Done({ job, result: first }: { job: Job; result: TabResult }) {
       <p className={styles.muted}>
         Notes are spaced evenly, in the order they were played: there&apos;s no rhythm yet.
       </p>
+
+      <div className={styles.downloads} role="group" aria-label="Download this version">
+        <span>Download {current === versions[0] && versions.length === 1 ? "the tab" : `“${current.label}”`}:</span>
+        <a href={exportUrl(job.id, "txt", current.exportName)} download>
+          Text (.txt)
+        </a>
+        <a href={exportUrl(job.id, "midi", current.exportName)} download>
+          MIDI (.mid)
+        </a>
+      </div>
 
       <NoteEditor
         notes={result.notes}

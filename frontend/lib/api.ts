@@ -157,3 +157,11 @@ export function editNotes(id: string, positions: (Position | null)[] | null): Pr
     body: JSON.stringify({ positions }),
   });
 }
+
+export type ExportFormat = "txt" | "midi";
+
+/** Where to download one version of a finished tab: "fretly", "edited" or "option-2" and so on (decision 042). */
+export function exportUrl(id: string, format: ExportFormat, version: string): string {
+  const query = new URLSearchParams({ format, version });
+  return `${API_URL}/api/transcriptions/${encodeURIComponent(id)}/export?${query}`;
+}

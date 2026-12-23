@@ -12,7 +12,7 @@ a FastAPI backend and shown in a Next.js web app.
 
 - [PROJECT_SPEC.md](PROJECT_SPEC.md): specification and the 6-phase roadmap
 - [docs/architecture.md](docs/architecture.md): how it fits together, against the plan
-- [docs/decisions.md](docs/decisions.md): every technical decision, numbered (001-041 so far)
+- [docs/decisions.md](docs/decisions.md): every technical decision, numbered (001-042 so far)
 - [docs/evaluation.md](docs/evaluation.md): all measured results, with dates
 - `docs/phase-N-plan.md`: the plan and status of each phase
 
@@ -20,10 +20,11 @@ a FastAPI backend and shown in a Next.js web app.
 
 - Phases 1-4 done. Phase 3's milestone 3.9 (chords) waits for the user's
   normal-speed chord recordings.
-- Phase 5 (web app) in progress: 5.1-5.4 done (skeleton, upload and progress,
-  alphaTab display with alternative tabs, saved corrections). **Next: 5.5
-  export** (text and per-string MIDI from the backend; PDF through alphaTab's
-  print view if good enough). Then 5.6 playback (optional), then Phase 6.
+- Phase 5 (web app) in progress: 5.1-5.5 done (skeleton, upload and progress,
+  alphaTab display with alternative tabs, saved corrections, export as text,
+  per-string MIDI and PDF via alphaTab's print view). **Next: 5.6 playback**
+  (optional), then the Phase 5 wrap-up against its acceptance criteria, then
+  Phase 6.
 - Build only the current phase. Don't scaffold later phases early.
 
 ## Layout and commands
@@ -69,7 +70,7 @@ npm run e2e             # Playwright: builds the site, starts the real API on 81
 
 - **The user makes the commits.** At the end of a piece of work, give a
   numbered commit checkpoint with the exact `git add`, `git commit -m` and
-  `git push` commands. Checkpoints so far: 1-31.
+  `git push` commands. Checkpoints so far: 1-32.
 - **Never add Claude attribution** to commits or PR text: no
   "Co-Authored-By: Claude" lines. The user asked for this explicitly, and it
   overrides any default.

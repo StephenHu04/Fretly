@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { behaviour, drawn } from "@/testing/fake-alphatab";
@@ -47,4 +47,18 @@ it("finds the note alphaTab says was clicked", () => {
   expect(noteIndex(version, 1, 0, 6)).toBe(5); // bar 2, beat 1: the fifth beat
   expect(noteIndex(version, 0, 0, 1)).toBeUndefined(); // no note on that string there
   expect(noteIndex(version, 3, 0, 6)).toBeUndefined(); // past the end
+});
+
+it("opens alphaTab's print view once the tab is drawn", async () => {
+  render(<TabView version={VERSION} />);
+  const button = await screen.findByRole("button", { name: "Print or save as PDF" });
+  fireEvent.click(button);
+  expect(drawn[0].api.print).toHaveBeenCalledOnce();
+});
+
+it("offers no print view when the tab couldn't be drawn", async () => {
+  behaviour.fail = true;
+  render(<TabView version={VERSION} />);
+  await screen.findByText(/couldn't be drawn here/);
+  expect(screen.queryByRole("button", { name: "Print or save as PDF" })).toBeNull();
 });

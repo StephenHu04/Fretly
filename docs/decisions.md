@@ -1352,3 +1352,48 @@ order. Only their strings and frets differ.
   can't be changed. A missed note can't be added back.
 - The corrections are the data the Phase 6 task needs ("track which
   corrections users make most often"). They're stored, but not counted yet.
+
+---
+
+## 042 — Export: text and per-string MIDI from the backend, PDF through alphaTab's print view
+
+**Date:** 2026-12-22 · **Status:** Accepted
+
+**Context.** Milestone 5.5. The spec asks for "supported MIDI/PDF exports",
+and Phase 5's acceptance needs at least one export path to work end to end.
+A tab now has several versions: Fretly's choice, the alternatives (decision
+040) and the player's corrections (decision 041).
+
+**Decision.**
+- `GET /api/transcriptions/{id}/export?format=txt|midi&version=…` downloads
+  one version. `version` is `fretly` (the default), `edited` or `option-2`,
+  `option-3`, numbered as the web app shows them. A version that doesn't
+  exist gives 404 `version_not_found`. The file is named after the recording
+  (`no_chord4-tab.mid`, `…-tab-edited.txt`), with anything but letters,
+  digits, `.`, `_` and `-` replaced, so the header stays plain ASCII.
+- **Text** is the version's text tab, exactly as stored.
+- **MIDI** (`tab/export.py`) has one track and channel per string: string 1
+  (high e) on channel 1, string 6 on channel 6, all six present even when
+  empty, each named ("String 2 (B)"), with the nylon guitar sound (General
+  MIDI 25).
+  - The notes keep the times they were played at in the recording, so the
+    file sounds like the recording even though the drawn tab has no rhythm.
+  - Unplayable notes have no string, so they're left out.
+  - `make_tab.py --midi-out FILE` writes the same file, from the same
+    function.
+- **PDF:** a "Print or save as PDF" button opens alphaTab's print view, an
+  A4-sized copy of the drawing in a new window. The browser's own print dialog
+  saves it as PDF. Checked in Chromium: the tab prints in clean black and
+  white. The server makes no PDFs, so there's nothing to install or pay for.
+- The web app's download links follow whichever version is shown.
+
+**Consequences.**
+- The MIDI layout follows a common convention for guitar MIDI. It hasn't been
+  opened in Guitar Pro or MuseScore here: reading it back with `mido` checks
+  the channels and times, not how those programs show it.
+- The printed page has the tab only: no title, file name or date.
+- The text and MIDI downloads are plain links, so they work without
+  JavaScript.
+- Each MIDI download is made on request and not stored. That's cheap at this
+  size, but like every endpoint it has no rate limit yet, which is on the list
+  before the API goes public.

@@ -36,3 +36,7 @@
   overflow-x: auto;
   line-height: 1.35;
 }
+
+.print {
+  align-self: flex-start;
+}
