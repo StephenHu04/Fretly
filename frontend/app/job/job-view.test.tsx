@@ -242,3 +242,30 @@ it("downloads whichever version is shown", async () => {
   expect(new URL(links()[1].href).pathname).toBe("/api/transcriptions/j1/export");
   expect(screen.getByText(/Download “Option 2”/)).toBeDefined();
 });
+
+it("plays the chosen note of the recording", async () => {
+  const played: number[] = [];
+  vi.stubGlobal(
+    "Audio",
+    class extends EventTarget {
+      readyState = 1; // the length is known at once
+      currentTime = 0;
+      pause() {}
+      async play() {
+        played.push(this.currentTime);
+      }
+    },
+  );
+  URL.createObjectURL = vi.fn(() => "blob:recording");
+  serve({
+    "/api/transcriptions/j1": [Response.json(job("completed"))],
+    "/api/transcriptions/j1/result": [Response.json(TWO)],
+    "/api/transcriptions/j1/recording": [new Response(new Uint8Array([1]))],
+  });
+  const user = userEvent.setup();
+  render(<JobProgress id="j1" />);
+  await user.selectOptions(await screen.findByLabelText("Note"), "1"); // G4 at 0.50 s
+  await user.click(screen.getByRole("button", { name: "▶ Hear this note" }));
+  expect(await screen.findByText("Playing…")).toBeDefined();
+  expect(played).toEqual([0.2]);
+});

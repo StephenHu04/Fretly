@@ -4,7 +4,7 @@
 recording, follow its job, see the tab, correct it, save the corrections and
 export it. The browser never runs the model.
 
-**Status:** started 2026-12-21. 5.1 to 5.5 done.
+**Status:** started 2026-12-21. 5.1 to 5.6 done (5.6 as "hear this note" only).
 
 **Approach.**
 - **Stack:** Next.js 16 with TypeScript, as the spec recommends, in
@@ -62,12 +62,12 @@ export it. The browser never runs the model.
   by the backend, for whichever version is shown. PDF through alphaTab's print
   view, which prints cleanly (decision 042).
 
-### 5.6 Playback (if time allows)
-- Play the recording while the current note is highlighted, using the notes'
-  start times.
-- After a reload the recording comes from the backend while it's kept (7
-  days, decision 036).
-- Recording from the microphone is optional.
+### 5.6 Playback ✅ (hear this note)
+- "▶ Hear this note" in the editor plays the recording around the chosen
+  note. The browser downloads the recording from the backend once, on the
+  first press, while it's kept (7 days, decision 036). Decision 043.
+- Not built: playing the whole recording with a moving highlight, and
+  recording from the microphone. Both can come later if wanted.
 
 ## Not in Phase 5
 - Accounts, a public deploy, HTTPS (Phase 6).

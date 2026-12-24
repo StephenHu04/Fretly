@@ -486,7 +486,7 @@ Tasks:
 
 - [x] Create a React/Next.js TypeScript application.
 - [x] Build an audio upload interface.
-- [ ] Add audio preview and playback. (Preview before upload is done; playback beside the tab is milestone 5.6.)
+- [x] Add audio preview and playback. (Preview before upload; "hear this note" beside the tab. Full playback with a moving highlight isn't built.)
 - [x] Submit transcription jobs.
 - [x] Display processing stages.
 - [x] Display tablature using alphaTab.

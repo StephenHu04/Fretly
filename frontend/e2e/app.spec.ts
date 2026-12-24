@@ -129,3 +129,16 @@ test("the tab downloads as text and as MIDI", async ({ page }) => {
 
   await expect(page.getByRole("button", { name: "Print or save as PDF" })).toBeVisible();
 });
+
+test("a note of the recording can be heard", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Recording").setInputFiles(RECORDING);
+  await page.getByRole("button", { name: "Make the tab" }).click();
+  await expect(page.getByLabel("Tablature")).toHaveAttribute("aria-busy", "false", { timeout: 150_000 });
+
+  await page.getByLabel("Note", { exact: true }).selectOption({ index: 2 });
+  await page.getByRole("button", { name: "Hear this note" }).click();
+  // The browser fetched the recording from the API, decoded it and started playing.
+  await expect(page.getByRole("status").filter({ hasText: "Playing…" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: /Playing|can't|no longer/ })).toHaveCount(0); // then stopped
+});

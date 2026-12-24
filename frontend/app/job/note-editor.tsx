@@ -3,6 +3,8 @@
 import type { Position, TabNote } from "@/lib/api";
 import { describe, positionsFor } from "@/lib/fretboard";
 
+import type { Hearing } from "./note-player";
+
 import styles from "./note-editor.module.css";
 
 export type Saving = { kind: "idle" } | { kind: "saving" } | { kind: "saved" } | { kind: "failed"; message: string };
@@ -24,6 +26,8 @@ export function NoteEditor({
   onSelect,
   onChange,
   onUndoAll,
+  hearing,
+  onHear,
 }: {
   notes: TabNote[];
   positions: (Position | null)[];
@@ -34,6 +38,8 @@ export function NoteEditor({
   onSelect: (index: number) => void;
   onChange: (positions: (Position | null)[]) => void;
   onUndoAll: () => void;
+  hearing: Hearing;
+  onHear: (note: TabNote) => void;
 }) {
   const busy = saving.kind === "saving";
   const note = selected === null ? null : notes[selected];
@@ -68,6 +74,19 @@ export function NoteEditor({
           ))}
         </select>
       </label>
+
+      {note && (
+        <div className={styles.row}>
+          <button type="button" onClick={() => onHear(note)}>
+            ▶ Hear this note
+          </button>
+          <span role="status" className={hearing.kind === "failed" ? styles.error : styles.hint}>
+            {hearing.kind === "loading" && "Loading the recording…"}
+            {hearing.kind === "playing" && "Playing…"}
+            {hearing.kind === "failed" && hearing.message}
+          </span>
+        </div>
+      )}
 
       {note && (
         <div className={styles.choices} role="group" aria-label={`Where ${note.name} is played`}>

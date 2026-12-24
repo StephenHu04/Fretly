@@ -21,7 +21,7 @@ measurement, are in [docs/evaluation.md](docs/evaluation.md).
 | 2. Audio → notes (Basic Pitch) | Done |
 | 3. Tablature engine | Done except chords (milestone 3.9), which wait for chord recordings ([plan](docs/phase-3-plan.md)) |
 | 4. API and background jobs | Done: jobs in SQLite, recordings in S3, sound profiles, saved corrections. Redis and a load test only if needed ([plan](docs/phase-4-plan.md)) |
-| 5. Web app and tab editor | Started: upload a recording in the browser, follow its stages, see the tab drawn by alphaTab, pick another way to play it, correct notes and export it ([plan](docs/phase-5-plan.md), [frontend](frontend/README.md)) |
+| 5. Web app and tab editor | Started: upload a recording in the browser, follow its stages, see the tab drawn by alphaTab, pick another way to play it, correct notes (hearing each one) and export it ([plan](docs/phase-5-plan.md), [frontend](frontend/README.md)) |
 | 6. Evaluation, polish, deployment | Not started. A practice deploy runs on AWS EC2 ([deploy/aws-ec2](deploy/aws-ec2/README.md), decision 033) |
 
 ## Documents
@@ -225,6 +225,7 @@ uvicorn app.main:app --reload      # http://localhost:8000/docs lists the endpoi
 | POST | `/api/profiles` | Store a sound profile (`calibrate.py`'s JSON, form field `file`); returns its `id` |
 | GET | `/api/profiles/{id}` | A stored profile's tuning and calibration details |
 | GET | `/api/transcriptions/{id}/export` | Download a version as `format=txt` or `midi` (one channel per string); `version=fretly`, `edited` or `option-2`… |
+| GET | `/api/transcriptions/{id}/recording` | The recording as uploaded, to hear a note in the browser; 410 once it's no longer kept |
 | PATCH | `/api/transcriptions/{id}/notes` | Save corrections: one position per note (`{"string": 2, "fret": 5}`, or `null` to delete it); `{"positions": null}` undoes them |
 | DELETE | `/api/transcriptions/{id}` | Delete a finished job, its result and its recording (204; 409 while it's running) |
 

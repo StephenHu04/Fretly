@@ -97,24 +97,29 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(path: string, init?: RequestInit): Promise<T> {
+/** Fetch from the API; a failure, or an error the API reported, becomes an ApiError. */
+async function request(path: string, init?: RequestInit): Promise<Response> {
   let response: Response;
   try {
     response = await fetch(`${API_URL}${path}`, init);
   } catch {
     throw new ApiError(0, "unreachable", "Can't reach the Fretly server. Is it running?");
   }
-  if (response.status === 204) return undefined as T;
-  const body = await response.json().catch(() => null);
   if (!response.ok) {
-    const error = body?.error;
+    const error = (await response.json().catch(() => null))?.error;
     throw new ApiError(
       response.status,
       error?.code ?? "http_error",
       error?.message ?? `The server answered ${response.status}.`,
     );
   }
-  return body as T;
+  return response;
+}
+
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await request(path, init);
+  if (response.status === 204) return undefined as T;
+  return (await response.json().catch(() => null)) as T;
 }
 
 function form(fields: Record<string, string | number | boolean | Blob | null | undefined>): FormData {
@@ -164,4 +169,10 @@ export type ExportFormat = "txt" | "midi";
 export function exportUrl(id: string, format: ExportFormat, version: string): string {
   const query = new URLSearchParams({ format, version });
   return `${API_URL}/api/transcriptions/${encodeURIComponent(id)}/export?${query}`;
+}
+
+/** The recording as it was uploaded, to hear a note (decision 043). */
+export async function getRecording(id: string): Promise<Blob> {
+  const response = await request(`/api/transcriptions/${encodeURIComponent(id)}/recording`);
+  return response.blob();
 }

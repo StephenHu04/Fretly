@@ -1397,3 +1397,43 @@ A tab now has several versions: Fretly's choice, the alternatives (decision
 - Each MIDI download is made on request and not stored. That's cheap at this
   size, but like every endpoint it has no rate limit yet, which is on the list
   before the API goes public.
+
+## 043 — Hear a note: the browser fetches the kept recording once and plays a short window
+
+**Date:** 2026-12-23 · **Status:** Accepted
+
+**Context.** Milestone 5.6, which the plan marks optional. When correcting a
+note, the hardest question is often whether it's a real note or noise, and
+the tab alone can't answer it. The recording is already kept for a week
+(decision 036). Playback must add close to nothing to the AWS bill.
+
+**Decision.**
+- `GET /api/transcriptions/{id}/recording` sends the recording as it was
+  uploaded, with its audio type (`audio/mp4` for `.m4a`, `audio/wav`, …). It's
+  copied from S3 (or the local folder) into a temporary folder, sent, then
+  deleted. A recording no longer kept gives 410 `recording_gone`; a storage
+  failure 503 `storage_unavailable`, as for a remake. `Cache-Control:
+  no-store`, so the browser doesn't keep someone's recording on disk.
+- The editor has a **"▶ Hear this note"** button for the chosen note. It plays
+  from 0.3 s before the note to 0.3 s after it ends, at least 0.8 s and at
+  most 3 s (`windowFor` in `app/job/note-player.ts`).
+- The browser downloads the recording **on the first press only**, keeps it
+  in memory as a blob for the rest of the visit, and seeks within it. So a
+  page visit costs at most one download, and none if the button isn't used.
+  The original file is sent, not a converted one, so the server does no work.
+- Only "hear this note" is built. Playing the whole recording with a moving
+  highlight was the other option; it's left out until it's wanted.
+
+**Consequences.**
+- Cost: a phone recording is a few MB. S3 to EC2 in the same region is free,
+  and AWS's free allowance for data out to the internet (100 GB a month) is
+  tens of thousands of such downloads.
+- Times are the pipeline's, on the 22,050 Hz converted audio. Compressed
+  files like `.m4a` can start a few tens of milliseconds differently in the
+  browser; the 0.3 s lead covers that.
+- A browser that can't decode the format (some `.flac`, `.aiff` or `.ogg` in
+  Safari) shows "Your browser can't play this recording." instead.
+- Anyone with the job's link can download the recording, as they can already
+  see and edit its tab. That's the same trust as the rest of the API, and
+  one more reason for the rate limits and access checks before going public
+  (Phase 6).

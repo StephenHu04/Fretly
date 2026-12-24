@@ -871,3 +871,47 @@ def test_only_finished_jobs_can_be_downloaded(client_for: Callable[..., TestClie
     url = finished_job(client, write_tone)
     assert client.get(f"{url}/export").status_code == 409
     assert client.get("/api/transcriptions/nope/export").status_code == 404
+
+
+def test_the_recording_can_be_played_back(
+    client_for: Callable[..., TestClient], write_tone: WriteTone, tmp_path: Path
+) -> None:
+    client = client_for(tab_maker=fake_tab())
+    clip = write_tone()
+    job_id = upload(client, clip, name="my riff.wav").json()["id"]
+    response = client.get(f"/api/transcriptions/{job_id}/recording")
+    assert response.status_code == 200
+    assert response.content == clip.read_bytes()
+    assert response.headers["content-type"] == "audio/wav"
+    assert response.headers["cache-control"] == "no-store"
+    assert job_folders(tmp_path) == []  # the copy sent is deleted afterwards
+
+
+def test_a_recording_no_longer_kept_or_unreadable_is_reported(
+    client_for: Callable[..., TestClient], write_tone: WriteTone, tmp_path: Path
+) -> None:
+    class Broken(LocalRecordings):
+        def fetch(self, name: str, path: Path) -> bool:
+            raise RecordingsError(f"can't read {name}")
+
+    client = client_for(tab_maker=fake_tab())
+    job_id = upload(client, write_tone()).json()["id"]
+    (tmp_path / "jobs" / "recordings" / f"{job_id}.wav").unlink()
+    gone = client.get(f"/api/transcriptions/{job_id}/recording")
+    assert gone.status_code == 410 and gone.json()["error"]["code"] == "recording_gone"
+    assert client.get("/api/transcriptions/nope/recording").status_code == 404
+
+    broken = client_for(tab_maker=fake_tab(), recordings=Broken(tmp_path / "other"))
+    job_id = upload(broken, write_tone(duration_s=2.0)).json()["id"]
+    response = broken.get(f"/api/transcriptions/{job_id}/recording")
+    assert response.status_code == 503 and response.json()["error"]["code"] == "storage_unavailable"
+    assert job_folders(tmp_path) == []
+
+
+def test_a_restart_removes_recordings_left_on_their_way_out(
+    client_for: Callable[..., TestClient], tmp_path: Path
+) -> None:
+    left = tmp_path / "jobs" / "recording-abc"
+    left.mkdir(parents=True)
+    client_for(tab_maker=fake_tab())
+    assert not left.exists()

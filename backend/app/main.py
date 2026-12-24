@@ -34,7 +34,8 @@ from typing import Annotated, Any, Literal
 from fastapi import Body, FastAPI, File, Form, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
+from starlette.background import BackgroundTask
 
 from app.edits import EditError, edited_version, note_from_dict
 from app.jobs import Job, JobError, JobStatus, JobStore, QueueFull
@@ -57,7 +58,13 @@ KEEP_JOBS_FOR = timedelta(days=7)
 MAX_PROFILE_BYTES = 256 * 1024  # a saved profile is about 20 KB
 MAX_UNFINISHED_JOBS = 10
 JOB_FOLDER = re.compile(r"[0-9a-f]{32}")  # JobStore.new_id
+PLAYBACK_PREFIX = "recording-"  # a recording on its way to the browser
 TabMaker = Callable[..., dict[str, Any]]
+# For playing a kept recording in the browser (decision 043); every supported extension is here.
+AUDIO_TYPES = {
+    ".wav": "audio/wav", ".flac": "audio/flac", ".ogg": "audio/ogg", ".mp3": "audio/mpeg",
+    ".aiff": "audio/aiff", ".aif": "audio/aiff", ".m4a": "audio/mp4", ".aac": "audio/aac",
+}
 
 
 class ApiError(Exception):
@@ -122,7 +129,7 @@ def create_app(
         if interrupted:
             log.warning("marked %d unfinished job(s) as failed after a restart", interrupted)
         for folder in storage.iterdir():
-            if folder.is_dir() and JOB_FOLDER.fullmatch(folder.name):
+            if folder.is_dir() and (JOB_FOLDER.fullmatch(folder.name) or folder.name.startswith(PLAYBACK_PREFIX)):
                 shutil.rmtree(folder, ignore_errors=True)
         delete_expired()
 
@@ -409,6 +416,29 @@ def create_app(
             body = tab_midi(Assignment(notes, []), Fretboard(max_fret=job.settings.max_fret))
             media_type, name = "audio/midi", f"{name}.mid"
         return Response(body, media_type=media_type, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+    @app.get("/api/transcriptions/{job_id}/recording")
+    def read_recording(job_id: str) -> FileResponse:
+        """The recording as it was uploaded, to hear a note in the browser (decision 043)."""
+        job = get_job(job_id)
+        suffix = Path(job.filename).suffix.lower()
+        folder = Path(tempfile.mkdtemp(prefix=PLAYBACK_PREFIX, dir=storage))
+        audio = folder / f"recording{suffix}"
+        try:
+            found = recordings.fetch(job.recording_name, audio)
+        except RecordingsError:
+            log.exception("job %s: recording not read", job_id)
+            shutil.rmtree(folder, ignore_errors=True)
+            raise ApiError(503, "storage_unavailable", "The recording can't be read right now. Try again later.") from None
+        if not found:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise ApiError(410, "recording_gone", "The recording is no longer kept.")
+        return FileResponse(
+            audio,
+            media_type=AUDIO_TYPES.get(suffix, "application/octet-stream"),
+            headers={"Cache-Control": "no-store"},  # it's someone's recording, and it's deleted after a week
+            background=BackgroundTask(shutil.rmtree, folder, ignore_errors=True),
+        )
 
     @app.patch("/api/transcriptions/{job_id}/notes")
     def edit_notes(job_id: str, edit: Annotated[dict[str, Any], Body()]) -> dict[str, Any]:

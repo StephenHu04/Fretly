@@ -1,6 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError, API_URL, createTranscription, deleteJob, exportUrl, getStatus, health, remake } from "./api";
+import {
+  ApiError,
+  API_URL,
+  createTranscription,
+  deleteJob,
+  exportUrl,
+  getRecording,
+  getStatus,
+  health,
+  remake,
+} from "./api";
 
 function answer(status: number, body?: unknown) {
   return vi.fn(async () => new Response(body === undefined ? null : JSON.stringify(body), { status }));
@@ -65,4 +75,15 @@ it("remakes a job with only the settings given", async () => {
 
 it("builds download links", () => {
   expect(exportUrl("a/b", "midi", "option-2")).toBe(`${API_URL}/api/transcriptions/a%2Fb/export?format=midi&version=option-2`);
+});
+
+it("fetches the recording, or says why it can't", async () => {
+  const fetch = vi.fn(async () => new Response(new Uint8Array([1, 2, 3]), { headers: { "Content-Type": "audio/wav" } }));
+  vi.stubGlobal("fetch", fetch);
+  const blob = await getRecording("j1");
+  expect(fetch).toHaveBeenCalledWith(`${API_URL}/api/transcriptions/j1/recording`, undefined);
+  expect([blob.type, blob.size]).toEqual(["audio/wav", 3]);
+
+  vi.stubGlobal("fetch", answer(410, { error: { code: "recording_gone", message: "The recording is no longer kept." } }));
+  await expect(getRecording("j1")).rejects.toMatchObject({ status: 410, code: "recording_gone" });
 });

@@ -20,6 +20,7 @@ import {
 
 import styles from "./job-view.module.css";
 import { NoteEditor, type Saving } from "./note-editor";
+import { useNotePlayer } from "./note-player";
 import { TabView } from "./tab-view";
 
 export const POLL_MS = 1000;
@@ -212,6 +213,7 @@ function Done({ job, result: first }: { job: Job; result: TabResult }) {
   const [shown, setShown] = useState(0);
   const [selected, setSelected] = useState<number | null>(null);
   const [saving, setSaving] = useState<Saving>({ kind: "idle" });
+  const { hearing, hear } = useNotePlayer(job.id);
   const versions = versionsOf(result);
   const current = versions[Math.min(shown, versions.length - 1)];
   const removed = Object.values(result.removed).reduce((a, b) => a + b, 0);
@@ -288,6 +290,8 @@ function Done({ job, result: first }: { job: Job; result: TabResult }) {
         onSelect={setSelected}
         onChange={save}
         onUndoAll={() => save(null)}
+        hearing={hearing}
+        onHear={hear}
       />
       <Link href="/">Upload another recording</Link>
     </div>
