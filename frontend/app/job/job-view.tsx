@@ -280,19 +280,25 @@ function Done({ job, result: first }: { job: Job; result: TabResult }) {
         </a>
       </div>
 
-      <NoteEditor
-        notes={result.notes}
-        positions={current.positions}
-        maxFret={job.settings.max_fret}
-        selected={selected}
-        saving={saving}
-        edited={result.edited !== undefined}
-        onSelect={setSelected}
-        onChange={save}
-        onUndoAll={() => save(null)}
-        hearing={hearing}
-        onHear={hear}
-      />
+      {result.notes.length === 0 ? (
+        <p className={styles.muted}>
+          No notes to correct. If you played something, try recording closer to the guitar, or a little louder.
+        </p>
+      ) : (
+        <NoteEditor
+          notes={result.notes}
+          positions={current.positions}
+          maxFret={job.settings.max_fret}
+          selected={selected}
+          saving={saving}
+          edited={result.edited !== undefined}
+          onSelect={setSelected}
+          onChange={save}
+          onUndoAll={() => save(null)}
+          hearing={hearing}
+          onHear={hear}
+        />
+      )}
       <Link href="/">Upload another recording</Link>
     </div>
   );

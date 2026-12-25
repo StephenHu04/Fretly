@@ -4,7 +4,7 @@
 recording, follow its job, see the tab, correct it, save the corrections and
 export it. The browser never runs the model.
 
-**Status:** started 2026-12-21. 5.1 to 5.6 done (5.6 as "hear this note" only).
+**Status:** done 2026-12-24 (started 2026-12-21). 5.1 to 5.6 done, 5.6 as "hear this note" only. The acceptance check is below.
 
 **Approach.**
 - **Stack:** Next.js 16 with TypeScript, as the spec recommends, in
@@ -68,6 +68,41 @@ export it. The browser never runs the model.
   first press, while it's kept (7 days, decision 036). Decision 043.
 - Not built: playing the whole recording with a moving highlight, and
   recording from the microphone. Both can come later if wanted.
+
+## Acceptance (checked 2026-12-24)
+
+The spec's five criteria, each with the test that shows it. The Playwright
+tests run in Chromium against the real API and the real Basic Pitch model, in
+CI too (job `e2e`, against the Docker image).
+
+| Criterion | Shown by |
+|---|---|
+| A user can upload a recording without using the terminal | e2e "a recording goes from upload to tab": choose the file, hear it, set the max fret, send it |
+| The UI reports job progress and failure states | The stages as they happen (Vitest "shows each stage, then the tab"). Refused files: e2e "a file of the wrong type…" and "the server's reason is shown…". A job that fails while running: Vitest "shows why a job failed", with the API's error shape (pytest). An unknown job, a server that drops out, a busy server: e2e and Vitest |
+| A completed job displays tablature | e2e: alphaTab draws it, the text tab has six strings and fret numbers. A recording with no notes gives an empty tab and a hint, not an error |
+| A user can make and save a basic correction | e2e "a note can be corrected…": move a note, then reload and it's still moved |
+| At least one export path works end to end | e2e "the tab downloads as text and as MIDI": the files are checked. PDF through the print view, checked by hand (decision 042) |
+
+**On a real recording.** The same path once by hand, in a Playwright script
+not kept in the repo, on `no_chord1.m4a`, a phone recording and a
+development clip:
+- 11 notes placed, 2 of 13 removed as noise.
+- Fretly's choice plus two options, around frets 9 and 14.
+- Hear note 3, move it, saved; the download was `no_chord1-tab-edited.txt`.
+
+**Totals at the end of Phase 5:** backend 487 tests, 96% coverage; frontend
+60 Vitest tests, 97% of lines; 10 Playwright tests.
+
+**Known limits, carried to Phase 6:**
+- No rhythm: notes are spaced evenly (quantization is a pipeline change).
+- Anyone with a job's link can see, edit and download it, and there are no
+  rate limits. Fine for the practice deploy, which only the owner's IP can
+  reach. Needed before going public.
+- The web app isn't deployed anywhere yet: it runs locally against a local
+  API, or against the practice server.
+- The MIDI file hasn't been opened in Guitar Pro or MuseScore.
+- Not built: playback with a moving highlight, recording from the
+  microphone, adding a missed note.
 
 ## Not in Phase 5
 - Accounts, a public deploy, HTTPS (Phase 6).

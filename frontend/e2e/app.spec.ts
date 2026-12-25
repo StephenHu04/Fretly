@@ -142,3 +142,14 @@ test("a note of the recording can be heard", async ({ page }) => {
   await expect(page.getByRole("status").filter({ hasText: "Playing…" })).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: /Playing|can't|no longer/ })).toHaveCount(0); // then stopped
 });
+
+test("a recording with no notes in it gives an empty tab, not an error", async ({ page }) => {
+  const silence = { name: "silence.wav", mimeType: "audio/wav", buffer: toneWav([], 2) };
+  await page.goto("/");
+  await page.getByLabel("Recording").setInputFiles(silence);
+  await page.getByRole("button", { name: "Make the tab" }).click();
+  await expect(page.getByLabel("Tablature")).toHaveAttribute("aria-busy", "false", { timeout: 150_000 });
+  await expect(page.getByText(/^0 notes placed/)).toBeVisible();
+  await expect(page.getByText(/No notes to correct/)).toBeVisible(); // in place of an editor with nothing in it
+  await expect(alert(page)).toHaveCount(0);
+});

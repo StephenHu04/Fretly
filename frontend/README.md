@@ -1,7 +1,8 @@
 # Fretly web app
 
 The browser front end for Fretly: upload a recording, follow its job, see
-the tab. Next.js 16 with TypeScript, built as a static site (decision 038).
+the tab, pick another way to play it, correct notes (and hear them), and
+download it as text, MIDI or PDF. Next.js 16 with TypeScript, built as a static site (decision 038).
 It only calls the backend API and runs no model itself.
 
 Requires Node 22.12 or newer.
@@ -35,7 +36,9 @@ Pages are in `app/`: the upload form on `/`, and a job's progress and tab on
 `/job?id=…`. alphaTab draws the tab (`app/job/tab-view.tsx`, from
 `lib/alphatex.ts`); its font is copied into `public/alphatab/` before `dev`
 and `build`. `lib/api.ts` is the typed API client; `lib/saved-settings.ts`
-keeps the form's choices in this browser (`localStorage`).
+keeps the form's choices in this browser (`localStorage`). The editor is
+`app/job/note-editor.tsx`, and `app/job/note-player.ts` plays a note of the
+recording (decision 043).
 
 ## Browser tests
 

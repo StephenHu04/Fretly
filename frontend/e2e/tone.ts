@@ -4,7 +4,7 @@
 /** Plucked-sounding notes (three harmonics, decaying), one after another, as 16-bit mono WAV. */
 export function toneWav(pitches: number[] = [57], noteSeconds = 1.0, rate = 22050): Buffer {
   const perNote = Math.round(noteSeconds * rate);
-  const samples = new Int16Array(perNote * pitches.length);
+  const samples = new Int16Array(perNote * Math.max(pitches.length, 1)); // no pitches: silence
   pitches.forEach((pitch, n) => {
     const freq = 440 * 2 ** ((pitch - 69) / 12);
     for (let i = 0; i < perNote; i++) {

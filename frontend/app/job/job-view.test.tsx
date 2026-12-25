@@ -269,3 +269,13 @@ it("plays the chosen note of the recording", async () => {
   expect(await screen.findByText("Playing…")).toBeDefined();
   expect(played).toEqual([0.2]);
 });
+
+it("has nothing to correct when no notes were found", async () => {
+  serve({
+    "/api/transcriptions/j1": [Response.json(job("completed"))],
+    "/api/transcriptions/j1/result": [Response.json({ ...RESULT, tab: "e|--|", notes: [], beats: [], removed: {}, detected: 0 })],
+  });
+  render(<JobProgress id="j1" />);
+  expect(await screen.findByText(/No notes to correct/)).toBeDefined();
+  expect(screen.queryByText("Correct a note")).toBeNull();
+});

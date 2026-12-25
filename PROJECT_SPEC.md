@@ -480,6 +480,9 @@ Acceptance criteria:
 
 ## Phase 5 — Frontend and tab editor (Weeks 4–5)
 
+**Done 2026-12-24.** Every acceptance criterion below is checked by a test; see
+the acceptance table in [docs/phase-5-plan.md](docs/phase-5-plan.md).
+
 **Goal:** Make the system usable through a browser.
 
 Tasks:
