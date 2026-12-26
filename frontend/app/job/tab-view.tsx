@@ -9,6 +9,15 @@ import styles from "./tab-view.module.css";
 
 type Drawing = "drawing" | "drawn" | "failed";
 
+/** The parts of alphaTab's API used after it's set up. */
+interface Drawn {
+  print(): void;
+  score: Score | null;
+  boundsLookup: { findBeat(beat: unknown): { notes: { note: unknown; noteHeadBounds: Box }[] | null } | null } | null;
+}
+type Score = { tracks: { staves: { bars: { voices: { beats: { notes: { string: number; beat: unknown }[] }[] }[] }[] }[] }[] };
+type Box = { x: number; y: number; w: number; h: number };
+
 /**
  * One version of the tab, drawn by alphaTab, with the text tab underneath to
  * copy. If alphaTab can't draw it, the text tab is shown instead.
@@ -17,18 +26,31 @@ type Drawing = "drawing" | "drawn" | "failed";
 export function TabView({
   version,
   onNoteClick,
+  selected = null,
 }: {
   version: Pick<TabVersion, "tab" | "notes" | "beats">;
   /** Called with the index into ``version.notes`` of a note clicked in the drawing. */
   onNoteClick?: (index: number) => void;
+  /** The note to ring, as an index into ``version.notes``. */
+  selected?: number | null;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [drawing, setDrawing] = useState<Drawing>("drawing");
   const clicked = useRef(onNoteClick);
-  const printer = useRef<{ print(): void } | null>(null);
+  const printer = useRef<Drawn | null>(null);
+  const [ring, setRing] = useState<Box | null>(null);
+  const [layout, setLayout] = useState(0); // counts drawings: a resize lays the notes out again
   useEffect(() => {
     clicked.current = onNoteClick; // the latest, without drawing the tab again
   }, [onNoteClick]);
+
+  // Where the selected note's fret number is, once it's drawn.
+  useEffect(() => {
+    const tab = printer.current;
+    const note = tab?.score && selected !== null ? findNote(tab.score, version, selected) : null;
+    const bounds = note && tab?.boundsLookup?.findBeat(note.beat)?.notes?.find((n) => n.note === note);
+    setRing(bounds ? bounds.noteHeadBounds : null);
+  }, [selected, version, layout]);
 
   useEffect(() => {
     let live = true;
@@ -51,8 +73,16 @@ export function TabView({
           player: { enablePlayer: false },
         });
         api = tab;
-        printer.current = tab;
-        tab.renderFinished.on(() => live && setDrawing("drawn"));
+        printer.current = tab as unknown as Drawn;
+        tab.scoreLoaded.on((score) => {
+          // Four beats to a bar is only how the notes are laid out, not a time signature that was heard.
+          score.stylesheet.tabConfig = { ...score.stylesheet.tabConfig, timeSignature: { isVisible: false } };
+        });
+        tab.renderFinished.on(() => {
+          if (!live) return;
+          setDrawing("drawn");
+          setLayout((n) => n + 1);
+        });
         tab.error.on(() => live && setDrawing("failed"));
         tab.noteMouseDown.on((note) => {
           const index = noteIndex(version, note.beat.voice.bar.index, note.beat.index, note.string);
@@ -72,7 +102,16 @@ export function TabView({
     <div className={styles.view}>
       {drawing !== "failed" && (
         <div className={styles.sheet} aria-busy={drawing === "drawing"} aria-label="Tablature">
-          <div ref={host} />
+          <div className={styles.canvas}>
+            <div ref={host} />
+            {ring && drawing === "drawn" && (
+              <span
+                className={styles.ring}
+                aria-hidden="true"
+                style={{ left: ring.x - 4, top: ring.y - 3, width: ring.w + 8, height: ring.h + 6 }}
+              />
+            )}
+          </div>
           {drawing === "drawing" && <p className={styles.muted}>Drawing the tab…</p>}
         </div>
       )}
@@ -89,6 +128,15 @@ export function TabView({
       </details>
     </div>
   );
+}
+
+/** alphaTab's note for ``version.notes[index]``: the inverse of ``noteIndex``. */
+export function findNote(score: Score, version: Pick<TabVersion, "notes" | "beats">, index: number) {
+  const beat = version.beats.findIndex((b) => b.includes(index));
+  if (beat < 0) return null;
+  const bar = score.tracks[0]?.staves[0]?.bars[Math.floor(beat / BEATS_PER_BAR)];
+  const notes = bar?.voices[0]?.beats[beat % BEATS_PER_BAR]?.notes ?? [];
+  return notes.find((n) => n.string === 7 - version.notes[index].string) ?? null;
 }
 
 /**

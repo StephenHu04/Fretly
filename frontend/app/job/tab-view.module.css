@@ -14,6 +14,19 @@
   overflow-x: auto;
 }
 
+.canvas {
+  position: relative;
+}
+
+/* Around the note being corrected. */
+.ring {
+  position: absolute;
+  border: 2px solid #c2410c;
+  border-radius: 999px;
+  background: rgb(194 65 12 / 0.12);
+  pointer-events: none;
+}
+
 .muted {
   color: var(--muted);
 }

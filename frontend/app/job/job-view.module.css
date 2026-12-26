@@ -111,6 +111,44 @@
 .downloads {
   display: flex;
   flex-wrap: wrap;
-  gap: 1rem;
-  align-items: baseline;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+}
+
+.downloads a {
+  padding: 0.3rem 0.8rem;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  text-decoration: none;
+  font-size: 0.95rem;
+}
+
+.downloads a:hover {
+  background: var(--surface);
+}
+
+.footer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.delete {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+}
+
+.danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+@media (max-width: 30rem) {
+  .downloads > span {
+    flex-basis: 100%; /* the two downloads together, on their own line */
+  }
 }

@@ -163,24 +163,30 @@ export function UploadForm() {
       <fieldset className={styles.settings}>
         <legend>Settings</legend>
 
-        <label className={styles.field}>
-          <span>Highest fret on your guitar</span>
-          <input
-            type="number"
-            min={1}
-            max={MAX_FRET_LIMIT}
-            value={fretText}
-            onChange={(e) => {
-              // The box may hold anything while typing; only a valid fret is used.
-              setFretText(e.target.value);
-              const fret = Number(e.target.value);
-              if (e.target.value !== "" && Number.isInteger(fret) && fret >= 1 && fret <= MAX_FRET_LIMIT) {
-                update({ maxFret: fret });
-              }
-            }}
-            onBlur={() => setFretText(String(settings.maxFret))}
-          />
-        </label>
+        <div className={styles.field}>
+          <label className={styles.field}>
+            <span>Highest fret on your guitar</span>
+            <input
+              type="number"
+              aria-describedby="fret-hint"
+              min={1}
+              max={MAX_FRET_LIMIT}
+              value={fretText}
+              onChange={(e) => {
+                // The box may hold anything while typing; only a valid fret is used.
+                setFretText(e.target.value);
+                const fret = Number(e.target.value);
+                if (e.target.value !== "" && Number.isInteger(fret) && fret >= 1 && fret <= MAX_FRET_LIMIT) {
+                  update({ maxFret: fret });
+                }
+              }}
+              onBlur={() => setFretText(String(settings.maxFret))}
+            />
+          </label>
+          <span id="fret-hint" className={styles.hint}>
+            Classical guitars usually have 19, electric guitars 21 to 24.
+          </span>
+        </div>
 
         <label className={styles.check}>
           <input
@@ -195,27 +201,11 @@ export function UploadForm() {
           </span>
         </label>
 
-        <div className={styles.field}>
-          <span>Sound profile</span>
-          {settings.profile ? (
-            <div className={styles.row}>
-              <span>{settings.profile.name}</span>
-              <button type="button" onClick={() => update({ profile: null })}>
-                Remove
-              </button>
-            </div>
-          ) : (
-            <label className={styles.row}>
-              <input type="file" accept=".json,application/json" aria-label="Sound profile" onChange={addProfile} />
-              <span className={styles.hint}>
-                {busy === "profile" ? "Storing…" : "Optional: the JSON file calibrate.py made for your guitar"}
-              </span>
-            </label>
-          )}
-        </div>
-
-        {/* Open when a style other than the default is saved, so it's never chosen out of sight. */}
-        <details className={styles.advanced} open={settings.style !== "balanced" || undefined}>
+        {/* Open when a style or profile is saved, so neither is used out of sight. */}
+        <details
+          className={styles.advanced}
+          open={settings.style !== "balanced" || settings.profile !== null || undefined}
+        >
           <summary>Advanced</summary>
           <label className={styles.field}>
             <span>Playing style</span>
@@ -230,6 +220,32 @@ export function UploadForm() {
           <p className={styles.hint}>
             Which hand position Fretly tries first. You can also pick another one once the tab is made.
           </p>
+          <div className={styles.field}>
+            <span>Sound profile</span>
+            {settings.profile ? (
+              <div className={styles.row}>
+                <span>{settings.profile.name}</span>
+                <button type="button" onClick={() => update({ profile: null })}>
+                  Remove
+                </button>
+              </div>
+            ) : (
+              <label className={styles.row}>
+                <input
+                  className={styles.hidden}
+                  type="file"
+                  accept=".json,application/json"
+                  aria-label="Sound profile"
+                  onChange={addProfile}
+                />
+                <span className={styles.pick}>{busy === "profile" ? "Storing…" : "Choose a profile (.json)"}</span>
+              </label>
+            )}
+            <p className={styles.hint}>
+              Optional: the file <code>calibrate.py</code> makes from a recording of each string, so Fretly can tell
+              your strings apart by their sound.
+            </p>
+          </div>
         </details>
       </fieldset>
 

@@ -153,3 +153,17 @@ test("a recording with no notes in it gives an empty tab, not an error", async (
   await expect(page.getByText(/No notes to correct/)).toBeVisible(); // in place of an editor with nothing in it
   await expect(alert(page)).toHaveCount(0);
 });
+
+test("a recording and its tab can be deleted", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Recording").setInputFiles(RECORDING);
+  await page.getByRole("button", { name: "Make the tab" }).click();
+  await expect(page.getByLabel("Tablature")).toHaveAttribute("aria-busy", "false", { timeout: 150_000 });
+  await expect(page).toHaveTitle("three-notes.wav · Fretly");
+
+  await page.getByRole("button", { name: "Delete them now" }).click();
+  await page.getByRole("button", { name: "Yes, delete" }).click();
+  await expect(page.getByText(/Deleted: the recording and its tab/)).toBeVisible();
+  await page.reload(); // gone from the server, not just from the page
+  await expect(alert(page)).toHaveText("No transcription with that ID.");
+});

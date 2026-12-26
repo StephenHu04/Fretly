@@ -90,8 +90,22 @@ development clip:
 - Fretly's choice plus two options, around frets 9 and 14.
 - Hear note 3, move it, saved; the download was `no_chord1-tab-edited.txt`.
 
+**Polish after the check (2026-12-25),** from screenshots of every page at
+desktop and phone widths, light and dark:
+- The tab hides alphaTab's "4/4": four beats to a bar is only the layout,
+  not a time signature that was heard.
+- The note being corrected has a ring around it in the tab, drawn over
+  alphaTab's note positions, so there's nothing to redraw. On a phone,
+  clicking a note scrolls the editor into view.
+- "Delete them now" deletes the recording and tab from the server, after a
+  second click to confirm; the page says they're otherwise kept 7 days.
+- The sound profile moved under "Advanced", with a proper button. There's a
+  hint under the fret box (classical guitars usually have 19), and the server
+  status is a small badge. Downloads look like buttons, and the browser tab
+  shows the recording's name.
+
 **Totals at the end of Phase 5:** backend 487 tests, 96% coverage; frontend
-60 Vitest tests, 97% of lines; 10 Playwright tests.
+63 Vitest tests, 97% of lines; 11 Playwright tests.
 
 **Known limits, carried to Phase 6:**
 - No rhythm: notes are spaced evenly (quantization is a pipeline change).

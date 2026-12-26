@@ -12,7 +12,7 @@ function serve(response: () => Promise<Response>) {
 it("says when the server is ready", async () => {
   serve(async () => Response.json({ status: "ok", model_loaded: true }));
   render(<ServerStatus />);
-  expect(await screen.findByText("Server ready.")).toBeDefined();
+  expect(await screen.findByText("Server ready")).toBeDefined();
 });
 
 it("says when the model is still loading", async () => {

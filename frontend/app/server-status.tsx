@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 
 import { ApiError, health } from "@/lib/api";
 
+import styles from "./server-status.module.css";
+
 type State = { kind: "checking" } | { kind: "up"; modelLoaded: boolean } | { kind: "down"; message: string };
 
 /** Whether the API answers, and whether its model has loaded. */
@@ -23,7 +25,23 @@ export function ServerStatus() {
     };
   }, []);
 
-  if (state.kind === "checking") return <p role="status">Checking the server…</p>;
-  if (state.kind === "down") return <p role="alert">{state.message}</p>;
-  return <p role="status">{state.modelLoaded ? "Server ready." : "Server is starting: the model is still loading."}</p>;
+  if (state.kind === "checking") {
+    return (
+      <p role="status" className={styles.status}>
+        Checking the server…
+      </p>
+    );
+  }
+  if (state.kind === "down") {
+    return (
+      <p role="alert" className={`${styles.status} ${styles.down}`}>
+        {state.message}
+      </p>
+    );
+  }
+  return (
+    <p role="status" className={`${styles.status} ${state.modelLoaded ? styles.ready : styles.starting}`}>
+      {state.modelLoaded ? "Server ready" : "Server is starting: the model is still loading"}
+    </p>
+  );
 }

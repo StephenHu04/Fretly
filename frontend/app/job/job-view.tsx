@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { describePosition } from "@/lib/alphatex";
 import {
   ApiError,
+  deleteJob,
   editNotes,
   exportUrl,
   getJob,
@@ -141,6 +142,9 @@ function Heading({ job }: { job: Job }) {
     settings.chords && "chords",
     settings.profile && "sound profile",
   ].filter(Boolean);
+  useEffect(() => {
+    document.title = `${job.filename} · Fretly`;
+  }, [job.filename]);
   return (
     <div>
       <h1 className={styles.title}>{job.filename}</h1>
@@ -214,6 +218,7 @@ function Done({ job, result: first }: { job: Job; result: TabResult }) {
   const [selected, setSelected] = useState<number | null>(null);
   const [saving, setSaving] = useState<Saving>({ kind: "idle" });
   const { hearing, hear } = useNotePlayer(job.id);
+  const editor = useRef<HTMLDivElement>(null);
   const versions = versionsOf(result);
   const current = versions[Math.min(shown, versions.length - 1)];
   const removed = Object.values(result.removed).reduce((a, b) => a + b, 0);
@@ -264,7 +269,11 @@ function Done({ job, result: first }: { job: Job; result: TabResult }) {
       <TabView
         key={`${current.label} ${result.edited?.edited_at ?? ""}`}
         version={current.version}
-        onNoteClick={(i) => setSelected(current.original[i])}
+        onNoteClick={(i) => {
+          setSelected(current.original[i]);
+          editor.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" }); // on a phone it's below the tab
+        }}
+        selected={selected === null || !current.original.includes(selected) ? null : current.original.indexOf(selected)}
       />
       <p className={styles.muted}>
         Notes are spaced evenly, in the order they were played: there&apos;s no rhythm yet.
@@ -285,21 +294,74 @@ function Done({ job, result: first }: { job: Job; result: TabResult }) {
           No notes to correct. If you played something, try recording closer to the guitar, or a little louder.
         </p>
       ) : (
-        <NoteEditor
-          notes={result.notes}
-          positions={current.positions}
-          maxFret={job.settings.max_fret}
-          selected={selected}
-          saving={saving}
-          edited={result.edited !== undefined}
-          onSelect={setSelected}
-          onChange={save}
-          onUndoAll={() => save(null)}
-          hearing={hearing}
-          onHear={hear}
-        />
+        <div ref={editor}>
+          <NoteEditor
+            notes={result.notes}
+            positions={current.positions}
+            maxFret={job.settings.max_fret}
+            selected={selected}
+            saving={saving}
+            edited={result.edited !== undefined}
+            onSelect={setSelected}
+            onChange={save}
+            onUndoAll={() => save(null)}
+            hearing={hearing}
+            onHear={hear}
+          />
+        </div>
       )}
-      <Link href="/">Upload another recording</Link>
+      <footer className={styles.footer}>
+        <Link href="/">Upload another recording</Link>
+        <DeleteJob id={job.id} />
+      </footer>
+    </div>
+  );
+}
+
+type Deleting = "idle" | "asking" | "deleting" | "deleted" | { failed: string };
+
+/** Delete the recording and its tab from the server now, rather than after the week they're kept. */
+function DeleteJob({ id }: { id: string }) {
+  const [state, setState] = useState<Deleting>("idle");
+
+  async function remove() {
+    setState("deleting");
+    try {
+      await deleteJob(id);
+      setState("deleted");
+    } catch (e) {
+      setState({ failed: e instanceof ApiError ? e.message : "It wasn't deleted." });
+    }
+  }
+
+  if (state === "deleted") {
+    return <p role="status">Deleted: the recording and its tab are no longer on the server.</p>;
+  }
+  return (
+    <div className={styles.delete}>
+      {state !== "idle" ? ( // still asking after a failure, so trying again is one click
+        <>
+          <span>Delete the recording and this tab, with your corrections?</span>
+          <button type="button" className={styles.danger} disabled={state === "deleting"} onClick={remove}>
+            {state === "deleting" ? "Deleting…" : "Yes, delete"}
+          </button>
+          <button type="button" disabled={state === "deleting"} onClick={() => setState("idle")}>
+            Cancel
+          </button>
+        </>
+      ) : (
+        <>
+          <span className={styles.muted}>The recording and tab are kept for 7 days.</span>
+          <button type="button" onClick={() => setState("asking")}>
+            Delete them now
+          </button>
+        </>
+      )}
+      {typeof state === "object" && (
+        <span role="alert" className={styles.error}>
+          {state.failed}
+        </span>
+      )}
     </div>
   );
 }

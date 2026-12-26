@@ -279,3 +279,27 @@ it("has nothing to correct when no notes were found", async () => {
   expect(await screen.findByText(/No notes to correct/)).toBeDefined();
   expect(screen.queryByText("Correct a note")).toBeNull();
 });
+
+it("deletes the recording and tab once asked twice, and says why when it can't", async () => {
+  serve({
+    "/api/transcriptions/j1": [
+      Response.json(job("completed")),
+      Response.json({ error: { code: "storage_unavailable", message: "The recording can't be deleted right now." } }, { status: 503 }),
+      new Response(null, { status: 204 }),
+    ],
+    "/api/transcriptions/j1/result": [Response.json(TWO)],
+  });
+  const user = userEvent.setup();
+  render(<JobProgress id="j1" />);
+  await user.click(await screen.findByRole("button", { name: "Delete them now" }));
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  await user.click(screen.getByRole("button", { name: "Delete them now" }));
+  await user.click(screen.getByRole("button", { name: "Yes, delete" }));
+  expect(await screen.findByText("The recording can't be deleted right now.")).toBeDefined();
+
+  await user.click(screen.getByRole("button", { name: "Yes, delete" }));
+  expect(await screen.findByText(/Deleted: the recording and its tab/)).toBeDefined();
+  const deletes = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === "DELETE");
+  expect(deletes).toHaveLength(2); // nothing sent for the first try, which was cancelled
+  expect(document.title).toBe("riff.m4a · Fretly");
+});

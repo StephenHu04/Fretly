@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
-import { behaviour, drawn } from "@/testing/fake-alphatab";
+import { behaviour, drawn, fakeScore } from "@/testing/fake-alphatab";
 import { noteIndex, TabView } from "./tab-view";
 
 vi.mock("@coderline/alphatab", () => import("@/testing/fake-alphatab"));
@@ -18,6 +18,7 @@ const VERSION = {
 beforeEach(() => {
   drawn.length = 0;
   behaviour.fail = false;
+  behaviour.score = null;
 });
 
 it("has alphaTab draw the tab, with the text version to copy", async () => {
@@ -61,4 +62,26 @@ it("offers no print view when the tab couldn't be drawn", async () => {
   render(<TabView version={VERSION} />);
   await screen.findByText(/couldn't be drawn here/);
   expect(screen.queryByRole("button", { name: "Print or save as PDF" })).toBeNull();
+});
+
+it("hides the time signature: four beats to a bar is only the layout", async () => {
+  render(<TabView version={VERSION} />);
+  await screen.findByRole("button", { name: "Print or save as PDF" });
+  expect(drawn[0].api.stylesheet.tabConfig).toEqual({ timeSignature: { isVisible: false } });
+});
+
+it("rings the selected note, and moves the ring with the selection", async () => {
+  behaviour.score = fakeScore([[[[6, 40]], [[6, 90]]]]); // one bar: E4 then G4, both on alphaTab's string 6
+  const { container, rerender } = render(<TabView version={VERSION} selected={null} />);
+  await screen.findByRole("button", { name: "Print or save as PDF" });
+  const ring = () => container.querySelector<HTMLElement>("[aria-hidden='true']");
+  expect(ring()).toBeNull();
+
+  rerender(<TabView version={VERSION} selected={1} />);
+  expect(ring()?.style.left).toBe("86px"); // the note at x = 90, with room around it
+  rerender(<TabView version={VERSION} selected={0} />);
+  expect(ring()?.style.left).toBe("36px");
+  rerender(<TabView version={{ ...VERSION, beats: [[0]] }} selected={1} />); // not in this version
+  await screen.findByRole("button", { name: "Print or save as PDF" });
+  expect(ring()).toBeNull();
 });
