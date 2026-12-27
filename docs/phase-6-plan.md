@@ -1,0 +1,154 @@
+# Phase 6 plan: evaluation, polish and deployment
+
+**Goal (PROJECT_SPEC.md):** make the project demonstrable and credible:
+measured honestly, running somewhere other people can use it, and documented,
+limits included.
+
+**Status:** planned 2026-12-25, not started. The deploy approach (6.5) needs
+the user's choice first.
+
+## Where it starts from
+
+Much of the spec's Phase 6 list was done in earlier phases:
+
+| Spec task | Already done | Still to do |
+|---|---|---|
+| Small evaluation set with reference tabs | 8 phone clips, 6 blind clips, GuitarSet annotations (evaluation.md) | Timed references, for onsets (6.1) |
+| Note precision, recall, pitch, onsets | Precision and recall on the phone clips | Pitch and onset accuracy, F1, raw model against cleaned up (6.1) |
+| String and fret agreement | GuitarSet 52.4% held out, phone clips 83% in tab | End to end on GuitarSet audio (6.1) |
+| Processing time | 0.3-0.5 s per job on the laptop | On the deployed server, cold start included (6.5) |
+| Tests for invalid files and failed jobs | pytest, Vitest and Playwright cover them | Only gaps found along the way |
+| Logging and observability | Errors logged, nothing per job | 6.3 |
+| Architecture and tradeoffs | architecture.md, decisions 001-043 | Keep current; add the deploy |
+| Deploy frontend and backend | Practice API on EC2, owner's IP only, HTTP | 6.4, 6.5 |
+| Demo GIF in the README | - | 6.6 |
+| Limitations, honestly | Scattered over the plans | One list (6.6) |
+| GuitarSet evaluation | Fret choice, solo and chords (annotations only) | Audio through the whole pipeline (6.1) |
+| Error attribution | Phone clips: "frets given the right notes" against "in tab" | GuitarSet (6.1) |
+| Which corrections users make | Corrections are saved (decision 041) | Count them (6.2) |
+| Stretch: learn the optimizer's weights | - | 6.7, only if time allows |
+
+## Milestones
+
+### 6.1 Evaluation with timed references
+The phone clips' reference tabs have no times, so onset accuracy needs
+GuitarSet's audio. Its annotations are already used; the audio would be a new
+download (the mono microphone recordings, from the same Zenodo record; check
+size and license first).
+- **Fixed before scoring** (written into evaluation.md and committed before
+  any results):
+  - A note counts as found when the pitch matches to the semitone and the
+    onset is within 50 ms, each reference note matched at most once. These
+    are the usual transcription-scoring rules (as in `mir_eval`).
+  - Scored: precision, recall, F1, and how far off the matched onsets are.
+- **Raw against cleaned up:** the model's notes before and after the cleanup
+  filters, to show what the filters gain and cost.
+- **Error attribution:** the optimizer run on GuitarSet's own notes and on the
+  model's notes. The difference is what transcription costs the tab; what's
+  left is fret choice.
+- **Held out:** players 00-03 for development. Players 04-05's audio has never
+  been through the model, so it's held out for these scores, and scored once
+  at the end, with predictions committed first. (Their single-note fret
+  choice is used up, decision 018; their chord fret choice stays kept for
+  3.9's final check.)
+- Solo passages and chords (comp) scored separately.
+- A fixed regression check: `evaluate.py` totals on the 8 phone clips, with
+  today's numbers as the floor, run by hand before each checkpoint that
+  touches the pipeline. It can't run in CI, because the audio isn't in the
+  repo.
+
+### 6.2 What corrections show
+- A script that counts saved corrections: notes moved (from which string and
+  fret to which), notes deleted, by pitch and position.
+- Corrections go when their job expires after 7 days. Keeping the counts
+  needs a small table of anonymous counts (pitch and positions only, no audio
+  or file names) that outlives jobs. **To decide with the user**, as it keeps
+  something past the week.
+- Honest scope: so far the corrections are the user's own, a small sample.
+  The script shows patterns to check, not conclusions.
+
+### 6.3 Logging and observability
+- One structured (JSON) log line per job: id, size and length of the
+  recording, time per stage, notes found and kept, outcome. No file names, no
+  audio.
+- A log line per request: method, path, status, time. No query strings, which
+  can hold job ids.
+- `/api/health` reports the version (git commit) it runs.
+- Where the logs go depends on 6.5: Docker's logs with rotation on EC2 ($0),
+  or CloudWatch Logs with a short retention on Lambda (inside the free
+  allowance at this volume).
+
+### 6.4 Safe to open up
+Before anyone but the owner can reach the API:
+- HTTPS everywhere.
+- Rate limits per client: uploads per hour, requests per minute. The queue
+  limit (10 waiting) and the size limits already exist.
+- CORS allows only the site's address.
+- The job id stays the key to a job: 128 random bits, never listed. That's
+  stated in the docs, with what it means: anyone you give the link can see,
+  edit, download and delete the tab.
+- A spending alert at $1 (the budget exists; check it still alerts).
+- A short privacy note on the site: what's kept, for how long, and how to
+  delete it.
+
+### 6.5 Deploy the site and the API
+The frontend is a static site, so S3 with CloudFront in front serves it over
+HTTPS for close to $0. The backend is the open choice. Rough prices, to check
+against AWS's current price lists before deciding:
+
+| | A. EC2, always on | B. EC2, started when needed | C. Lambda |
+|---|---|---|---|
+| What | The practice server as it is, plus HTTPS | Same, stopped except for demos | The API in a container on Lambda, jobs in DynamoDB |
+| Cost | About $20 a month | About $2 a month stopped (disk, address), plus hours used | About $0 at this use: Lambda's and DynamoDB's free allowances don't expire. Container storage cents a month |
+| After the credits end (2027-04-27) | Too expensive | Fine | Fine |
+| Available | Always | Only when started by hand | Always |
+| First request | Fast | Fast once started | 10-20 s when it hasn't run for a while (the model loads) |
+| Work | Small | Small, but HTTPS is awkward: the address changes at each start | Large: a DynamoDB job store, uploads straight to S3 (Lambda takes at most 6 MB per request), a job per invocation in place of the background thread |
+
+**Recommendation: C**, if Fretly should be usable by others at any time for
+close to $0. It reverses part of decision 030, which ruled Lambda out before
+the $0 goal was set (2026-12-16); the new decision would say so. **B** if a
+demo GIF and the occasional live demo are enough. The work then is HTTPS and
+6.4 only.
+
+Either way:
+- Ask before creating each AWS resource.
+- Measure on the server: memory, cold start, upload to finished tab (the
+  spec's processing time).
+- Decide what happens to the practice EC2 server: kept for B, deleted for C
+  once C works.
+- Update deploy instructions to match, and keep the CI e2e job testing what
+  is deployed.
+
+### 6.6 Demo and documentation
+- A short demo: upload, the tab, pick an option, hear a note, correct it,
+  download. Recorded with Playwright's video, made into a GIF with FFmpeg, on
+  a development clip (not a held-out one). It goes at the top of the README.
+- One list of known limits in the README: no rhythm, single-guitar
+  recordings, standard tuning only, chords still waiting on recordings (3.9),
+  what the scores do and don't show, the job link as the only key.
+- Setup, testing and deploy instructions checked from a clean checkout.
+- architecture.md updated with the deploy.
+
+### 6.7 Stretch: learn the optimizer's weights
+Only if time allows. Fit the cost weights (decision 010 and later) to
+GuitarSet's fingerings by search. Players 04-05's fret choice is used up as a
+held-out set, so the check would be leave-one-player-out over 00-03, plus the
+blind phone clips. Kept only if it beats the hand-set weights on both.
+
+## Order
+6.1, 6.3 and 6.4 need no decision and no AWS. 6.5 waits for the user's choice
+of A, B or C. 6.6 comes last, once what it shows is final. 3.9 (chords) can
+slot in whenever the chord recordings arrive.
+
+## Acceptance (from the spec)
+- Evaluation method and results are documented: 6.1, in evaluation.md.
+- The app can be demonstrated from upload to tab: 6.5 (live) and 6.6 (GIF).
+- Setup, testing and deploy instructions are current: 6.6.
+- Known limits are listed: 6.6.
+
+## Not in Phase 6
+- Accounts and logins: the job link is the key (6.4 documents it).
+- A custom domain: it costs money; CloudFront's address is free.
+- Rhythm quantization: a pipeline project of its own.
+- Several workers, Redis, PostgreSQL: not needed at this scale (decision 030).

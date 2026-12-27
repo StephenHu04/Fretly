@@ -509,6 +509,9 @@ Acceptance criteria:
 
 **Goal:** Make the project demonstrable and credible.
 
+**Planned 2026-12-25:** milestones, what's already done and the deploy choice
+are in [docs/phase-6-plan.md](docs/phase-6-plan.md).
+
 Tasks:
 
 - [ ] Build a small evaluation set with known MIDI or reference tabs.

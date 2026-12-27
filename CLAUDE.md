@@ -23,8 +23,11 @@ a FastAPI backend and shown in a Next.js web app.
   drawing with alternative tabs, saved corrections, "hear this note", text,
   MIDI and PDF export) was checked against its acceptance criteria in
   docs/phase-5-plan.md, which also lists the limits carried forward.
-- **Next: Phase 6** (evaluation, polish, deployment). Write its plan
-  (`docs/phase-6-plan.md`) first, from PROJECT_SPEC.md.
+- **Phase 6** (evaluation, polish, deployment) is planned in
+  [docs/phase-6-plan.md](docs/phase-6-plan.md), not started. 6.1 (timed
+  evaluation on GuitarSet audio), 6.3 (logging) and 6.4 (safe to open up) need
+  no decision; 6.5 (deploy) waits for the user's choice of EC2 always on,
+  EC2 started when needed, or Lambda.
 - Build only the current phase. Don't scaffold later phases early.
 
 ## Layout and commands
@@ -70,7 +73,7 @@ npm run e2e             # Playwright: builds the site, starts the real API on 81
 
 - **The user makes the commits.** At the end of a piece of work, give a
   numbered commit checkpoint with the exact `git add`, `git commit -m` and
-  `git push` commands. Checkpoints so far: 1-35.
+  `git push` commands. Checkpoints so far: 1-36.
 - **Never add Claude attribution** to commits or PR text: no
   "Co-Authored-By: Claude" lines. The user asked for this explicitly, and it
   overrides any default.
