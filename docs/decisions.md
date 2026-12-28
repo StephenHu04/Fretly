@@ -870,7 +870,8 @@ matches notes strum by strum is still needed.
 
 ## 030 — Deploy the backend on AWS
 
-**Date:** 2026-12-10 · **Status:** AWS accepted; the services below are proposed
+**Date:** 2026-12-10 · **Status:** AWS accepted; the server, database and
+queue rows are replaced by decision 044 (Lambda), S3 stays
 
 **Context.** The spec leaves hosting open. The backend keeps the model loaded
 (decision 008) and runs jobs on a background thread, so it needs a server that
@@ -1437,3 +1438,69 @@ the tab alone can't answer it. The recording is already kept for a week
   see and edit its tab. That's the same trust as the rest of the API, and
   one more reason for the rate limits and access checks before going public
   (Phase 6).
+
+## 044 — Deploy on Lambda: the API in a container, jobs in DynamoDB, the site on CloudFront
+
+**Date:** 2026-12-27 · **Status:** Accepted (the user chose option C of the
+Phase 6 plan); nothing created on AWS yet
+
+**Context.** Decision 030 chose one EC2 server and ruled out Lambda for its
+cold start and its lack of a background thread. On 2026-12-16 the user set a
+new goal: cost as close to $0 as possible, not relying on the trial credits,
+which end 2027-04-27. The practice server costs about $20 a month while it
+runs. This decision replaces 030's server, database and queue rows; S3 for
+recordings stays.
+
+**Prices checked 2026-12-27** (AWS's pricing pages, us-east-2 where it
+matters; recheck before creating anything):
+- Lambda: 1 million requests and 400,000 GB-seconds a month free, with no end
+  date. At 2 GB of memory that's 200,000 seconds of work a month. The same
+  free allowance applies to container images.
+- DynamoDB: 25 GB of storage free, with no end date. The free reads and
+  writes (25 units each) are for **provisioned** capacity only, so the tables
+  use small provisioned capacity, not on-demand.
+- ECR (where the container image is kept): about $0.10 per GB a month; new
+  accounts get 500 MB free for a year. A 1.5-3 GB image is a few tens of cents
+  a month, the one cost that isn't zero.
+- CloudFront: 1 TB and 10 million requests a month free, with no end date. A
+  newer $0 flat-rate plan (100 GB, 1 million requests, includes WAF) never
+  bills overages; to be compared in 6.4.
+- S3 and the 100 GB of free data out to the internet: as decision 043.
+
+**Decision.**
+- **API:** the FastAPI app in a Lambda container image (from AWS's Python
+  3.11 base image, with FFmpeg and the model), run through Mangum, which turns
+  Lambda's events into ASGI requests. 2 GB of memory, a timeout of a few
+  minutes. Reached through a Lambda function URL, which gives HTTPS for free.
+- **Jobs:** an upload creates the job and then invokes the same function
+  again, asynchronously, with the job's id. That invocation fetches the
+  recording from S3 and runs the pipeline, in place of the background thread.
+  A direct invocation needs IAM permission, so it can't come from the URL.
+- **Uploads go straight to S3.** Lambda takes at most 6 MB per request, and
+  uploads may be 50 MB. The API hands out a short-lived presigned upload,
+  limited to the size cap by S3 itself, then checks the file as it does now.
+  Unclaimed uploads expire after a day. Playing a recording (decision 043)
+  gets a presigned download for the same reason.
+- **Store:** a DynamoDB job store behind the same interface as the SQLite one
+  (decision 034). Jobs expire through DynamoDB's own expiry (TTL) after 7
+  days. Results are compressed, to stay well inside DynamoDB's 400 KB item
+  limit.
+- **Site:** the static build in a private S3 bucket behind CloudFront, at
+  CloudFront's free address (no custom domain).
+- **Local and CI stay as they are:** SQLite, a background thread, form
+  uploads. Which upload path the site uses comes from the API, so one site
+  works with both.
+
+**Consequences.**
+- The first job after a quiet spell waits for a cold start, measured at about
+  11 s on the laptop (decision 030), to be measured on Lambda. The site
+  already says "Server is starting".
+- Lambda's concurrency is the queue: a burst of uploads starts several copies,
+  each loading the model. The limit of 10 unfinished jobs is kept, counted in
+  DynamoDB.
+- Basic Pitch can also run through ONNX Runtime in place of TensorFlow, which
+  could make the image smaller and the cold start shorter. It's only used if
+  the tabs on the development clips come out the same.
+- The practice EC2 server is deleted once Lambda works, with the user's
+  go-ahead.
+- Each AWS resource is still created only after asking.

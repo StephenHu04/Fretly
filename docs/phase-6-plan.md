@@ -4,8 +4,8 @@
 measured honestly, running somewhere other people can use it, and documented,
 limits included.
 
-**Status:** planned 2026-12-25, not started. The deploy approach (6.5) needs
-the user's choice first.
+**Status:** planned 2026-12-25, not started. Deploy approach chosen
+2026-12-27: Lambda (option C below, decision 044).
 
 ## Where it starts from
 
@@ -105,11 +105,24 @@ against AWS's current price lists before deciding:
 | First request | Fast | Fast once started | 10-20 s when it hasn't run for a while (the model loads) |
 | Work | Small | Small, but HTTPS is awkward: the address changes at each start | Large: a DynamoDB job store, uploads straight to S3 (Lambda takes at most 6 MB per request), a job per invocation in place of the background thread |
 
-**Recommendation: C**, if Fretly should be usable by others at any time for
-close to $0. It reverses part of decision 030, which ruled Lambda out before
-the $0 goal was set (2026-12-16); the new decision would say so. **B** if a
-demo GIF and the occasional live demo are enough. The work then is HTTPS and
-6.4 only.
+**Chosen: C** (2026-12-27, decision 044, with the prices checked). Steps,
+each tested before the next:
+1. **Without AWS:** the DynamoDB job store, uploads and recordings through
+   presigned S3 links, the job invocation and the Mangum handler. Tested
+   against an in-memory stand-in for AWS (`moto`), so CI needs no account.
+   The site picks the upload path the API reports.
+2. **The image:** built from AWS's Lambda base image and run locally with its
+   emulator: size, cold start, one real job. ONNX Runtime in place of
+   TensorFlow tried here, kept only if the development clips' tabs are the
+   same.
+3. **On AWS, asking before each:** the image repository, the tables, the
+   function with its role and URL, CORS on the recordings bucket, the site's
+   bucket and CloudFront, log retention.
+4. **Measured there:** memory, cold start, upload to finished tab. The e2e
+   tests run against the deployed site once.
+5. **Updates:** a deploy script (and later perhaps a CI job, which would need
+   its own AWS role). Then the practice EC2 server is deleted, with the
+   user's go-ahead.
 
 Either way:
 - Ask before creating each AWS resource.
