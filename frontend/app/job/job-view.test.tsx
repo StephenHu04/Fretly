@@ -298,7 +298,7 @@ it("deletes the recording and tab once asked twice, and says why when it can't",
   expect(await screen.findByText("The recording can't be deleted right now.")).toBeDefined();
 
   await user.click(screen.getByRole("button", { name: "Yes, delete" }));
-  expect(await screen.findByText(/Deleted: the recording and its tab/)).toBeDefined();
+  expect(await screen.findByText(/Deleted: the recording, its tab and your corrections/)).toBeDefined();
   const deletes = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === "DELETE");
   expect(deletes).toHaveLength(2); // nothing sent for the first try, which was cancelled
   expect(document.title).toBe("riff.m4a · Fretly");

@@ -116,7 +116,7 @@ class JobStore:
     beside it. ``":memory:"`` keeps them in memory instead (for tests).
     """
 
-    SCHEMA_VERSION = 2  # 2 added the profiles table
+    SCHEMA_VERSION = 3  # 2 added the profiles table, 3 the corrections
 
     def __init__(self, path: Path | str = ":memory:") -> None:
         self._db = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
@@ -140,6 +140,22 @@ class JobStore:
             # Sound profiles by their SHA-256; small, and kept until deleted by hand.
             self._db.execute(
                 "CREATE TABLE IF NOT EXISTS profiles (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, profile TEXT NOT NULL)"
+            )
+            # The tally of corrections (decision 045): what was moved where, kept after the job
+            # expires. No audio, file names or tab; ``job_id`` only so a job's rows can be replaced.
+            self._db.execute(
+                """CREATE TABLE IF NOT EXISTS corrections (
+                    job_id TEXT NOT NULL,
+                    note INTEGER NOT NULL,
+                    pitch INTEGER NOT NULL,
+                    from_string INTEGER NOT NULL,
+                    from_fret INTEGER NOT NULL,
+                    to_string INTEGER,           -- NULL: the note was deleted
+                    to_fret INTEGER,
+                    settings TEXT NOT NULL,      -- TabSettings as sorted JSON
+                    saved_at TEXT NOT NULL,
+                    PRIMARY KEY (job_id, note)
+                )"""
             )
             self._db.execute(f"PRAGMA user_version = {self.SCHEMA_VERSION}")
 
@@ -243,6 +259,35 @@ class JobStore:
         with self._lock:
             row = self._db.execute("SELECT profile FROM profiles WHERE id = ?", (profile_id,)).fetchone()
         return None if row is None else row[0]
+
+    _CORRECTION_FIELDS = ("note", "pitch", "from_string", "from_fret", "to_string", "to_fret")
+
+    def set_corrections(self, job_id: str, settings: TabSettings, changed: list[dict[str, Any]]) -> None:
+        """Replace a job's rows in the tally; an empty list removes them."""
+        saved_at = _now().isoformat()
+        with self._lock:
+            self._db.execute("BEGIN")  # all of a job's rows change together
+            try:
+                self._db.execute("DELETE FROM corrections WHERE job_id = ?", (job_id,))
+                self._db.executemany(
+                    "INSERT INTO corrections (job_id, note, pitch, from_string, from_fret, to_string, to_fret, "
+                    "settings, saved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [(job_id, *(c[f] for f in self._CORRECTION_FIELDS), _settings_key(settings), saved_at)
+                     for c in changed],
+                )
+            except BaseException:
+                self._db.execute("ROLLBACK")
+                raise
+            self._db.execute("COMMIT")
+
+    def corrections(self) -> list[dict[str, Any]]:
+        """Every correction in the tally, with its job's settings."""
+        with self._lock:
+            rows = self._db.execute(
+                f"SELECT {', '.join(self._CORRECTION_FIELDS)}, settings FROM corrections ORDER BY saved_at, job_id, note"
+            ).fetchall()
+        fields = (*self._CORRECTION_FIELDS, "settings")
+        return [{**dict(zip(fields, row, strict=True)), "settings": json.loads(row[-1])} for row in rows]
 
     def close(self) -> None:
         with self._lock:

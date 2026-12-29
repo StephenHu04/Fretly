@@ -12,7 +12,7 @@ a FastAPI backend and shown in a Next.js web app.
 
 - [PROJECT_SPEC.md](PROJECT_SPEC.md): specification and the 6-phase roadmap
 - [docs/architecture.md](docs/architecture.md): how it fits together, against the plan
-- [docs/decisions.md](docs/decisions.md): every technical decision, numbered (001-044 so far)
+- [docs/decisions.md](docs/decisions.md): every technical decision, numbered (001-045 so far)
 - [docs/evaluation.md](docs/evaluation.md): all measured results, with dates
 - `docs/phase-N-plan.md`: the plan and status of each phase
 
@@ -28,7 +28,8 @@ a FastAPI backend and shown in a Next.js web app.
   is Lambda (decision 044, chosen 2026-12-27): API in a container image, jobs
   in DynamoDB (provisioned capacity, for the free tier), uploads straight to
   S3, site on CloudFront. Its step 1 needs no AWS. Nothing is created on AWS
-  yet.
+  yet. 6.2 is done: a tally of corrections that outlives jobs (decision 045)
+  and `scripts/corrections.py`.
 - Build only the current phase. Don't scaffold later phases early.
 
 ## Layout and commands
@@ -74,7 +75,7 @@ npm run e2e             # Playwright: builds the site, starts the real API on 81
 
 - **The user makes the commits.** At the end of a piece of work, give a
   numbered commit checkpoint with the exact `git add`, `git commit -m` and
-  `git push` commands. Checkpoints so far: 1-37.
+  `git push` commands. Checkpoints so far: 1-38.
 - **Never add Claude attribution** to commits or PR text: no
   "Co-Authored-By: Claude" lines. The user asked for this explicitly, and it
   overrides any default.

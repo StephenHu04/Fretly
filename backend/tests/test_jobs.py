@@ -129,3 +129,28 @@ def test_a_version_1_database_gets_the_profiles_table(tmp_path: Path) -> None:
     assert again.get_profile("p" * 64) == "{}"
     again.close()
     assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone()[0] == JobStore.SCHEMA_VERSION
+
+
+def test_the_tally_of_corrections_replaces_a_job_s_rows_and_outlives_the_job() -> None:
+    store = JobStore()
+    store.add(job("a"))
+    moved = {"note": 0, "pitch": 64, "from_string": 1, "from_fret": 0, "to_string": 2, "to_fret": 5}
+    deleted = {"note": 1, "pitch": 67, "from_string": 1, "from_fret": 3, "to_string": None, "to_fret": None}
+    store.set_corrections("a", DEFAULT, [moved, deleted])
+    store.set_corrections("a", DEFAULT, [moved])  # saved again: replaced, not added
+    assert store.corrections() == [{**moved, "settings": DEFAULT.to_dict()}]
+
+    store.update("a", status=JobStatus.COMPLETED)
+    assert store.delete("a")  # the job goes; its corrections stay
+    assert len(store.corrections()) == 1
+    store.set_corrections("a", DEFAULT, [])
+    assert store.corrections() == []
+
+
+def test_a_failed_tally_change_leaves_the_old_rows() -> None:
+    store = JobStore()
+    good = {"note": 0, "pitch": 64, "from_string": 1, "from_fret": 0, "to_string": 2, "to_fret": 5}
+    store.set_corrections("a", DEFAULT, [good])
+    with pytest.raises(KeyError):
+        store.set_corrections("a", DEFAULT, [good, {"note": 1}])  # a row without its fields
+    assert len(store.corrections()) == 1

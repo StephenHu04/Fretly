@@ -57,13 +57,13 @@ size and license first).
   touches the pipeline. It can't run in CI, because the audio isn't in the
   repo.
 
-### 6.2 What corrections show
-- A script that counts saved corrections: notes moved (from which string and
-  fret to which), notes deleted, by pitch and position.
-- Corrections go when their job expires after 7 days. Keeping the counts
-  needs a small table of anonymous counts (pitch and positions only, no audio
-  or file names) that outlives jobs. **To decide with the user**, as it keeps
-  something past the week.
+### 6.2 What corrections show ✅ (the tally and the script; the findings wait for data)
+- `scripts/corrections.py` counts saved corrections: the most common moves
+  (from which string and fret to which), open strings to fretted and back,
+  up or down the neck, deleted notes by pitch, by playing style.
+- The corrections are kept in a small tally that outlives the jobs (the user
+  agreed 2026-12-27, decision 045): pitch and positions only, no audio, file
+  name or tab. Deleting a job deletes its rows, as the site promises.
 - Honest scope: so far the corrections are the user's own, a small sample.
   The script shows patterns to check, not conclusions.
 

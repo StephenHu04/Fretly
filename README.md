@@ -293,6 +293,7 @@ python scripts/evaluate.py ../samples/audio_clips/chords_1.tab.txt --chords
 python scripts/compare_assigners.py       # optimizer vs baseline on fixed phrases
 python scripts/score_guitarset.py         # fret choice against GuitarSet's players (--comp for chords)
 python scripts/benchmark_pipeline.py      # model speed and memory
+python scripts/corrections.py             # which corrections players saved (decision 045)
 ```
 
 `evaluate.py` compares each recording with a tab of what was really played
@@ -407,6 +408,7 @@ backend/
   scripts/compare_assigners.py   optimizer vs baseline on the fixed phrases
   scripts/score_guitarset.py     fret choice against GuitarSet players
   scripts/benchmark_pipeline.py  cold start, inference speed and memory benchmark
+  scripts/corrections.py         summary of the corrections players saved
   scripts/smoke_test_api.py      check a running API end to end (CI and deployed servers)
   tests/                         pytest suite (fixtures generated at runtime)
   Dockerfile                     the API as a Linux image (decision 032)

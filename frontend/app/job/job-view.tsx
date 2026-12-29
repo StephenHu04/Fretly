@@ -335,7 +335,7 @@ function DeleteJob({ id }: { id: string }) {
   }
 
   if (state === "deleted") {
-    return <p role="status">Deleted: the recording and its tab are no longer on the server.</p>;
+    return <p role="status">Deleted: the recording, its tab and your corrections are no longer on the server.</p>;
   }
   return (
     <div className={styles.delete}>
@@ -351,7 +351,10 @@ function DeleteJob({ id }: { id: string }) {
         </>
       ) : (
         <>
-          <span className={styles.muted}>The recording and tab are kept for 7 days.</span>
+          <span className={styles.muted}>
+            The recording and tab are kept for 7 days. Which notes you corrected, and how, is kept longer to improve
+            Fretly, without the recording or its name.
+          </span>
           <button type="button" onClick={() => setState("asking")}>
             Delete them now
           </button>

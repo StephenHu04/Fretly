@@ -1504,3 +1504,30 @@ matters; recheck before creating anything):
 - The practice EC2 server is deleted once Lambda works, with the user's
   go-ahead.
 - Each AWS resource is still created only after asking.
+
+## 045 — Keep a tally of corrections past the job's week
+
+**Date:** 2026-12-27 · **Status:** Accepted (the user agreed)
+
+**Context.** Milestone 6.2: find what Fretly gets wrong from what players
+correct. Corrections were part of the job (decision 041), so they went when
+the job expired after 7 days, and there would never be much to count.
+
+**Decision.**
+- A `corrections` table beside the jobs: for each note a player changed, its
+  pitch, its place in the tab, Fretly's string and fret, the player's (none
+  if deleted) and the job's settings. No audio, file name, times or tab.
+- Each save replaces the job's rows, so saving again doesn't count twice; a
+  note put back where Fretly had it is no longer counted. Undoing all
+  corrections removes them.
+- Rows outlive the job's expiry: that's the point. Deleting the job (the
+  site's "Delete them now") deletes them too, as the site says, and the site
+  says what's kept longer.
+- `scripts/corrections.py` summarises the tally.
+
+**Consequences.**
+- The rows carry the job's id, so a job's rows can be replaced and deleted.
+  Once the job has expired, the id points at nothing.
+- Today the only corrections are the user's own: a small sample, for ideas
+  to check against the scored clips, not conclusions.
+- The DynamoDB store (decision 044) needs the same table, with no expiry.

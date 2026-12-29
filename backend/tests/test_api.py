@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from app.jobs import JobStatus
+from app.jobs import JobStatus, JobStore
 from app.main import create_app
 from app.recordings import LocalRecordings, RecordingsError
 from app.settings import TabSettings
@@ -915,3 +915,29 @@ def test_a_restart_removes_recordings_left_on_their_way_out(
     left.mkdir(parents=True)
     client_for(tab_maker=fake_tab())
     assert not left.exists()
+
+
+def test_corrections_are_tallied_and_the_tally_outlives_the_job_but_not_a_delete(
+    client_for: Callable[..., TestClient], write_tone: WriteTone, tmp_path: Path
+) -> None:
+    client = client_for(tab_maker=two_note_tab, keep_jobs_for=timedelta(seconds=-1))  # expired at once
+    tally = JobStore(tmp_path / "jobs" / "jobs.sqlite3")
+    url = finished_job(client, write_tone)
+    client.patch(f"{url}/notes", json={"positions": [{"string": 2, "fret": 5}, None]})
+    assert [(c["pitch"], c["from_string"], c["from_fret"], c["to_string"], c["to_fret"])
+            for c in tally.corrections()] == [(64, 1, 0, 2, 5), (67, 1, 3, None, None)]
+    client.patch(f"{url}/notes", json={"positions": [{"string": 2, "fret": 5}, {"string": 1, "fret": 3}]})
+    assert len(tally.corrections()) == 1  # G4 put back where Fretly had it: no longer a correction
+    client.patch(f"{url}/notes", json={"positions": None})
+    assert tally.corrections() == []
+
+    client.patch(f"{url}/notes", json={"positions": [None, None]})
+    upload(client, write_tone(duration_s=2.0))  # the next upload deletes the expired job...
+    assert client.get(url).status_code == 404
+    assert len(tally.corrections()) == 2  # ...and its corrections are kept
+
+    other = finished_job(client, write_tone, duration_s=3.0)
+    client.patch(f"{other}/notes", json={"positions": [None, None]})
+    assert len(tally.corrections()) == 4
+    assert client.delete(other).status_code == 204  # deleted by the player: corrections go too
+    assert len(tally.corrections()) == 2

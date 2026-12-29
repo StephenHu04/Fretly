@@ -37,7 +37,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from starlette.background import BackgroundTask
 
-from app.edits import EditError, edited_version, note_from_dict
+from app.edits import EditError, corrections, edited_version, note_from_dict
 from app.jobs import Job, JobError, JobStatus, JobStore, QueueFull
 from app.recordings import LocalRecordings, Recordings, RecordingsError, S3Recordings
 from app.service import make_tab
@@ -365,6 +365,7 @@ def create_app(
         except RecordingsError:  # keep the job, so the delete can be tried again
             log.exception("job %s: recording not deleted", job_id)
             raise ApiError(503, "storage_unavailable", "The recording can't be deleted right now. Try again later.") from None
+        jobs.set_corrections(job_id, job.settings, [])  # "with your corrections", as the site says
         jobs.delete(job_id)
 
     @app.get("/api/transcriptions/{job_id}/status")
@@ -449,12 +450,15 @@ def create_app(
             raise ApiError(422, "invalid_edit", 'Send {"positions": [...]}, or {"positions": null} to undo the edits.')
         if edit["positions"] is None:
             result.pop("edited", None)
+            changed = []
         else:
             try:
                 result["edited"] = edited_version(result, edit["positions"], job.settings)
             except EditError as exc:
                 raise ApiError(422, "invalid_edit", str(exc)) from None
+            changed = corrections(result, edit["positions"])
         jobs.set_result(job.id, result)
+        jobs.set_corrections(job.id, job.settings, changed)  # kept past the job's week (decision 045)
         return {"id": job.id, **result}
 
     return app

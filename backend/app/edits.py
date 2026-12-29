@@ -69,3 +69,19 @@ def edited_version(result: dict[str, Any], positions: Any, settings: TabSettings
         "positions": positions,
         "edited_at": datetime.now(UTC).isoformat(),
     }
+
+
+def corrections(result: dict[str, Any], positions: list[Any]) -> list[dict[str, Any]]:
+    """The notes the player changed, for the tally of corrections (decision 045).
+
+    Only what was played and where: the note's place in the tab, its pitch,
+    Fretly's string and fret, and the player's (None for both if deleted).
+    Call it after ``edited_version`` has checked the positions.
+    """
+    changed = []
+    for index, (note, value) in enumerate(zip(result["notes"], positions, strict=True)):
+        to = (None, None) if value is None else (value["string"], value["fret"])
+        if to != (note["string"], note["fret"]):
+            changed.append({"note": index, "pitch": note["pitch"], "from_string": note["string"],
+                            "from_fret": note["fret"], "to_string": to[0], "to_fret": to[1]})
+    return changed
