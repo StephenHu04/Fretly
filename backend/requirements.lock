@@ -4,6 +4,7 @@
 # Linux (the Docker image): requirements-linux.lock has the same versions; update both together.
 # boto3 and what it needs (S3, decision 036) added 2026-12-20.
 # pytest-cov and coverage (test coverage) added 2026-12-21.
+# mangum (Lambda) and moto with what it needs (AWS in memory, for tests) added 2026-12-29 (decision 044).
 absl-py==2.5.1
 annotated-doc==0.0.7
 annotated-types==0.8.0
@@ -22,6 +23,7 @@ colorama==0.4.6
 coverage==7.18.0
 cryptography==50.0.2
 decorator==5.3.1
+docker==7.2.0
 fastapi==0.165.2
 flatbuffers==25.12.19
 gast==0.7.0
@@ -43,11 +45,13 @@ lazy-loader==0.6
 libclang==18.1.1
 librosa==0.11.0
 llvmlite==0.50.0
+mangum==0.22.0
 Markdown==3.11.3
 MarkupSafe==3.0.4
 mido==1.3.3
 mir_eval==0.8.2
 ml-dtypes==0.2.0
+moto==5.2.7
 msgpack==1.2.4
 narwhals==2.28.0
 numba==0.68.1
@@ -61,6 +65,7 @@ pluggy==1.7.0
 pooch==1.9.0
 pretty_midi==0.2.11.post0
 protobuf==4.25.9
+py-partiql-parser==0.6.3
 pyasn1==0.6.5
 pyasn1_modules==0.4.2
 pycparser==3.12
@@ -71,9 +76,12 @@ pytest==9.2.0
 pytest-cov==7.1.0
 python-dateutil==4.0.0
 python-multipart==0.0.34
+pywin32==312
+PyYAML==6.0.5
 requests==2.34.2
 requests-oauthlib==2.0.0
 resampy==0.4.2
+responses==0.26.3
 ruff==0.17.5
 s3transfer==0.19.4
 scikit-learn==1.9.1
@@ -98,3 +106,4 @@ urllib3==2.8.0
 uvicorn==0.56.0
 Werkzeug==3.1.9
 wrapt==1.14.2
+xmltodict==1.1.1

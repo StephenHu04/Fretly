@@ -86,10 +86,10 @@ def test_health_says_when_the_model_is_loaded(client_for: Callable[..., TestClie
 
     later = Later()
     client = client_for(executor=later)
-    assert client.get("/api/health").json() == {"status": "ok", "model_loaded": False}
+    assert client.get("/api/health").json() == {"status": "ok", "model_loaded": False, "uploads": "form"}
     for run in later.waiting:
         run()
-    assert client.get("/api/health").json() == {"status": "ok", "model_loaded": True}
+    assert client.get("/api/health").json() == {"status": "ok", "model_loaded": True, "uploads": "form"}
 
 
 def test_upload_creates_a_job_and_the_result_can_be_fetched(

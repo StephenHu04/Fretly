@@ -34,12 +34,12 @@ from typing import Annotated, Any, Literal
 from fastapi import Body, FastAPI, File, Form, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from starlette.background import BackgroundTask
 
 from app.edits import EditError, corrections, edited_version, note_from_dict
 from app.jobs import Job, JobError, JobStatus, JobStore, QueueFull
-from app.recordings import LocalRecordings, Recordings, RecordingsError, S3Recordings
+from app.recordings import LocalRecordings, Recordings, RecordingsError, S3Recordings, S3Uploads
 from app.service import make_tab
 from app.settings import PROFILE_ID, TabSettings
 from pipeline.audio_validation import DEFAULT_MAX_FILE_BYTES, SUPPORTED_EXTENSIONS, validate_audio
@@ -87,6 +87,9 @@ def create_app(
     max_unfinished_jobs: int = MAX_UNFINISHED_JOBS,
     recordings: Recordings | None = None,
     cors_origins: Sequence[str] | None = None,
+    jobs: Any = None,
+    uploads: S3Uploads | None = None,
+    invoke: Callable[[str], None] | None = None,
 ) -> FastAPI:
     """Build the app. Tests pass their own storage folder, executor, tab maker and model.
 
@@ -95,16 +98,30 @@ def create_app(
     Recordings are kept there too, or in the S3 bucket ``$FRETLY_S3_BUCKET`` if that's set.
     Without ``cors_origins``, the web origins allowed to call the API come from
     ``$FRETLY_CORS_ORIGINS`` (comma-separated); by default there are none.
+
+    On Lambda (decision 044): jobs go in the DynamoDB table ``$FRETLY_DYNAMODB_TABLE``
+    (or ``jobs``), uploads come straight to S3 when ``$FRETLY_UPLOADS`` is ``s3`` (or
+    ``uploads``), and ``invoke`` starts a job in another invocation, which calls
+    ``app.state.run_stored_job``. ``app.state.recover`` tidies up after jobs that died.
     """
     storage = storage_dir or Path(os.environ.get("FRETLY_STORAGE_DIR") or Path(tempfile.gettempdir()) / "fretly-jobs")
     storage.mkdir(parents=True, exist_ok=True)
-    jobs = JobStore(storage / "jobs.sqlite3")
+    if jobs is None:
+        table = os.environ.get("FRETLY_DYNAMODB_TABLE")
+        if table:
+            from app.dynamo_jobs import DynamoJobStore  # only the Lambda image needs boto3
+
+            jobs = DynamoJobStore(table, keep_for=keep_jobs_for)
+        else:
+            jobs = JobStore(storage / "jobs.sqlite3")
     state: dict[str, Executor] = {}
     model: dict[str, PredictFn] = {}  # loaded once, used only on the worker thread
 
     if recordings is None:
         bucket = os.environ.get("FRETLY_S3_BUCKET")
         recordings = S3Recordings(bucket) if bucket else LocalRecordings(storage / "recordings")
+    if uploads is None and os.environ.get("FRETLY_UPLOADS") == "s3":
+        uploads = S3Uploads(os.environ["FRETLY_S3_BUCKET"])
 
     def keep_recording(job: Job, audio: Path) -> None:
         """Keep a job's recording. A failure is only logged: the tab doesn't depend on it."""
@@ -187,9 +204,10 @@ def create_app(
         fields = ", ".join(".".join(str(p) for p in e["loc"] if p != "body") for e in exc.errors())
         return _error(422, "invalid_request", f"Missing or invalid: {fields}." if fields else "Invalid request.")
 
-    def run_job(job: Job, audio: Path) -> None:
+    def run_job(job: Job, audio: Path, keep: bool = True) -> None:
         job_id = job.id
-        keep_recording(job, audio)
+        if keep:
+            keep_recording(job, audio)
         outcome: dict[str, Any]
         try:
             extra = {"profile": stored_profile(job.settings.profile)} if job.settings.profile else {}
@@ -243,27 +261,94 @@ def create_app(
         except QueueFull:
             shutil.rmtree(audio.parent, ignore_errors=True)
             raise ApiError(503, "busy", "Too many recordings are waiting right now. Try again in a minute.") from None
-        state["executor"].submit(run_job, job, audio)
+        if invoke is None:
+            state["executor"].submit(run_job, job, audio)
+            return job.to_dict()
+        # On Lambda the job runs in another invocation, which finds the recording in S3.
+        try:
+            recordings.save(job.recording_name, audio)
+            invoke(job.id)
+        except Exception:
+            log.exception("job %s: not started", job.id)
+            jobs.update(job.id, status=JobStatus.FAILED,
+                        error=JobError("not_started", "The job couldn't be started. Please try again."))
+            raise ApiError(503, "storage_unavailable", "The job couldn't be started. Try again later.") from None
+        finally:
+            shutil.rmtree(audio.parent, ignore_errors=True)
         return job.to_dict()
+
+    def run_stored_job(job_id: str) -> None:
+        """Run a job whose recording is in storage: on Lambda, in the invocation ``invoke`` started."""
+        job = jobs.get(job_id)
+        if job is None or job.status.finished:
+            return  # expired, or already run (Lambda may deliver an event twice)
+        folder = storage / job.id
+        folder.mkdir(parents=True, exist_ok=True)
+        audio = folder / f"input{Path(job.filename).suffix.lower()}"
+        try:
+            found = recordings.fetch(job.recording_name, audio)
+        except RecordingsError:
+            log.exception("job %s: recording not read", job_id)
+            found = False
+        if not found:
+            shutil.rmtree(folder, ignore_errors=True)
+            jobs.update(job_id, status=JobStatus.FAILED,
+                        error=JobError("recording_gone", "The recording couldn't be read. Please upload it again."))
+            return
+        run_job(job, audio, keep=False)
 
     @app.get("/api/health")
     def health() -> dict[str, Any]:
         """For the host's health checks: the server answers, and whether the model is loaded yet."""
-        return {"status": "ok", "model_loaded": "predict" in model}
+        return {"status": "ok", "model_loaded": "predict" in model, "uploads": "form" if uploads is None else "s3"}
+
+    def check_extension(filename: str) -> str:
+        suffix = Path(filename).suffix.lower()
+        if suffix not in SUPPORTED_EXTENSIONS:
+            allowed = ", ".join(sorted(SUPPORTED_EXTENSIONS))
+            raise ApiError(400, "unsupported_extension", f"Unsupported file type. Allowed: {allowed}.")
+        return suffix
+
+    @app.post("/api/uploads", status_code=201)
+    def offer_upload(request: Annotated[dict[str, Any], Body()]) -> dict[str, Any]:
+        """Where to send a recording straight to S3, when the API runs on Lambda (decision 044).
+
+        Send ``{"filename": "riff.m4a"}``; POST the file to ``url`` with ``fields``,
+        then create the transcription with ``upload`` and ``filename`` in place of ``file``.
+        """
+        if uploads is None:
+            raise ApiError(404, "uploads_not_offered", "Send the file with the transcription request instead.")
+        filename = request.get("filename")
+        if not isinstance(filename, str) or not filename:
+            raise ApiError(422, "invalid_request", "Missing or invalid: filename.")
+        try:
+            offer = uploads.offer(check_extension(filename), max_upload_bytes)
+        except RecordingsError:
+            log.exception("upload not offered")
+            raise ApiError(503, "storage_unavailable", "Uploads can't be taken right now. Try again later.") from None
+        return {**offer, "max_bytes": max_upload_bytes}
 
     @app.post("/api/transcriptions", status_code=202)
     def create_transcription(
-        file: Annotated[UploadFile, File()],
+        file: Annotated[UploadFile | None, File()] = None,
+        upload: Annotated[str | None, Form()] = None,
+        filename: Annotated[str | None, Form()] = None,
         max_fret: Annotated[int, Form(ge=1, le=DEFAULT_MAX_FRET)] = DEFAULT_MAX_FRET,
         style: Annotated[Literal["balanced", "open", "lead"], Form()] = "balanced",
         chords: Annotated[bool, Form()] = False,
         profile: Annotated[str | None, Form()] = None,
     ) -> dict[str, Any]:
+        """A job from ``file``, or from ``upload`` and ``filename`` after an upload to S3 (``/api/uploads``)."""
         settings = check_settings(max_fret=max_fret, style=style, chords=chords, profile=profile or None)
-        suffix = Path(file.filename or "").suffix.lower()
-        if suffix not in SUPPORTED_EXTENSIONS:
-            allowed = ", ".join(sorted(SUPPORTED_EXTENSIONS))
-            raise ApiError(400, "unsupported_extension", f"Unsupported file type. Allowed: {allowed}.")
+        if file is not None:
+            name = file.filename or ""
+        elif upload is not None and uploads is not None:
+            name = filename or ""
+            if uploads.suffix(upload) != Path(name).suffix.lower():
+                raise ApiError(400, "upload_not_found", "That upload doesn't exist. Please upload the file again.")
+        else:
+            raise ApiError(422, "invalid_request", "Missing or invalid: file.")
+        suffix = check_extension(name)
         delete_expired()
         job_id = jobs.new_id()
         folder = storage / job_id
@@ -271,14 +356,29 @@ def create_app(
         audio = folder / f"input{suffix}"  # the client's file name never becomes a path
         sha256 = hashlib.sha256()
         try:
-            size = 0
-            with audio.open("wb") as out:
-                while chunk := file.file.read(UPLOAD_CHUNK_BYTES):
-                    sha256.update(chunk)
-                    size += len(chunk)
-                    if size > max_upload_bytes:
-                        raise ApiError(413, "file_too_large", too_large)
-                    out.write(chunk)
+            if file is not None:
+                size = 0
+                with audio.open("wb") as out:
+                    while chunk := file.file.read(UPLOAD_CHUNK_BYTES):
+                        sha256.update(chunk)
+                        size += len(chunk)
+                        if size > max_upload_bytes:
+                            raise ApiError(413, "file_too_large", too_large)
+                        out.write(chunk)
+            else:
+                assert uploads is not None and upload is not None
+                try:
+                    claimed = uploads.claim(upload, audio, max_upload_bytes)
+                except RecordingsError:
+                    log.exception("upload not fetched")
+                    raise ApiError(503, "storage_unavailable", "The upload can't be read right now.") from None
+                if claimed == "too_large":
+                    raise ApiError(413, "file_too_large", too_large)
+                if claimed == "missing":
+                    raise ApiError(400, "upload_not_found", "That upload doesn't exist. Please upload the file again.")
+                with audio.open("rb") as stored:
+                    while chunk := stored.read(UPLOAD_CHUNK_BYTES):
+                        sha256.update(chunk)
             info = validate_audio(audio)
         except PipelineError as exc:
             shutil.rmtree(folder, ignore_errors=True)
@@ -287,7 +387,7 @@ def create_app(
             shutil.rmtree(folder, ignore_errors=True)
             raise
         audio_info = {"duration_s": round(info.duration_s, 3), "format": info.format}
-        return start(Job(job_id, Path(file.filename or "").name, audio_info, settings), audio, sha256.hexdigest())
+        return start(Job(job_id, Path(name).name, audio_info, settings), audio, sha256.hexdigest())
 
     @app.post("/api/transcriptions/{job_id}/remake", status_code=202)
     def remake_transcription(
@@ -419,10 +519,17 @@ def create_app(
         return Response(body, media_type=media_type, headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
     @app.get("/api/transcriptions/{job_id}/recording")
-    def read_recording(job_id: str) -> FileResponse:
+    def read_recording(job_id: str) -> Response:
         """The recording as it was uploaded, to hear a note in the browser (decision 043)."""
         job = get_job(job_id)
         suffix = Path(job.filename).suffix.lower()
+        try:
+            link = recordings.link(job.recording_name, AUDIO_TYPES.get(suffix, "application/octet-stream"))
+        except RecordingsError:
+            log.exception("job %s: recording not linked", job_id)
+            raise ApiError(503, "storage_unavailable", "The recording can't be read right now. Try again later.") from None
+        if link is not None:  # on Lambda: from S3 itself (decision 044)
+            return RedirectResponse(link, status_code=307, headers={"Cache-Control": "no-store"})
         folder = Path(tempfile.mkdtemp(prefix=PLAYBACK_PREFIX, dir=storage))
         audio = folder / f"recording{suffix}"
         try:
@@ -461,6 +568,8 @@ def create_app(
         jobs.set_corrections(job.id, job.settings, changed)  # kept past the job's week (decision 045)
         return {"id": job.id, **result}
 
+    app.state.recover = recover
+    app.state.run_stored_job = run_stored_job
     return app
 
 

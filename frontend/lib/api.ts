@@ -83,6 +83,16 @@ export interface TabResult extends TabVersion {
 export interface Health {
   status: string;
   model_loaded: boolean;
+  /** "s3" on Lambda: the file goes straight to S3 first (decision 044). Older servers don't say. */
+  uploads?: "form" | "s3";
+}
+
+/** Where to send a recording when the server takes uploads through S3. */
+interface UploadOffer {
+  upload: string;
+  url: string;
+  fields: Record<string, string>;
+  max_bytes: number;
 }
 
 /** An error the API reported, with its stable code and a message safe to show. */
@@ -133,8 +143,40 @@ function form(fields: Record<string, string | number | boolean | Blob | null | u
 
 export const health = () => call<Health>("/api/health");
 
-export function createTranscription(file: File, settings: Partial<Settings> = {}): Promise<Job> {
-  return call<Job>("/api/transcriptions", { method: "POST", body: form({ file, ...settings }) });
+export async function createTranscription(file: File, settings: Partial<Settings> = {}): Promise<Job> {
+  const { uploads } = await health();
+  if (uploads !== "s3") {
+    return call<Job>("/api/transcriptions", { method: "POST", body: form({ file, ...settings }) });
+  }
+  // On Lambda: ask where to upload, send the file to S3, then make the job from it (decision 044).
+  const offer = await call<UploadOffer>("/api/uploads", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ filename: file.name }),
+  });
+  await sendToS3(offer, file);
+  return call<Job>("/api/transcriptions", {
+    method: "POST",
+    body: form({ upload: offer.upload, filename: file.name, ...settings }),
+  });
+}
+
+async function sendToS3(offer: UploadOffer, file: File): Promise<void> {
+  const data = new FormData();
+  for (const [key, value] of Object.entries(offer.fields)) data.append(key, value);
+  data.append("file", file); // S3 wants the file after the policy's fields
+  let response: Response;
+  try {
+    response = await fetch(offer.url, { method: "POST", body: data });
+  } catch {
+    throw new ApiError(0, "upload_failed", "The recording couldn't be uploaded. Check your connection and try again.");
+  }
+  if (response.ok) return;
+  const reply = await response.text().catch(() => "");
+  if (reply.includes("EntityTooLarge")) {
+    throw new ApiError(413, "file_too_large", `Audio file exceeds the ${offer.max_bytes / (1024 * 1024)} MB limit.`);
+  }
+  throw new ApiError(response.status, "upload_failed", "The recording couldn't be uploaded. Please try again.");
 }
 
 export const getJob = (id: string) => call<Job>(`/api/transcriptions/${encodeURIComponent(id)}`);

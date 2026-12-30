@@ -3,6 +3,7 @@
 # the Windows-only packages (tensorflow-intel, colorama). Made 2026-12-16 with:
 #   uv pip compile pyproject.toml --extra transcription --extra aws --constraint requirements.lock \
 #     --python-version 3.11 --python-platform x86_64-manylinux_2_28 --no-header --no-annotate
+# mangum (Lambda, decision 044) added 2026-12-29.
 absl-py==2.5.1
 annotated-doc==0.0.7
 annotated-types==0.8.0
@@ -37,6 +38,7 @@ lazy-loader==0.6
 libclang==18.1.1
 librosa==0.11.0
 llvmlite==0.50.0
+mangum==0.22.0
 markdown==3.11.3
 markupsafe==3.0.4
 mido==1.3.3

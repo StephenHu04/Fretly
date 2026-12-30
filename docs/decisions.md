@@ -1399,6 +1399,8 @@ A tab now has several versions: Fretly's choice, the alternatives (decision
   size, but like every endpoint it has no rate limit yet, which is on the list
   before the API goes public.
 
+---
+
 ## 043 — Hear a note: the browser fetches the kept recording once and plays a short window
 
 **Date:** 2026-12-23 · **Status:** Accepted
@@ -1438,6 +1440,8 @@ the tab alone can't answer it. The recording is already kept for a week
   see and edit its tab. That's the same trust as the rest of the API, and
   one more reason for the rate limits and access checks before going public
   (Phase 6).
+
+---
 
 ## 044 — Deploy on Lambda: the API in a container, jobs in DynamoDB, the site on CloudFront
 
@@ -1504,6 +1508,28 @@ matters; recheck before creating anything):
 - The practice EC2 server is deleted once Lambda works, with the user's
   go-ahead.
 - Each AWS resource is still created only after asking.
+
+**As built (step 1, 2026-12-29, nothing on AWS yet):**
+- One table, keys `pk` and `sk`, no secondary indexes, so all the free
+  capacity goes to the table; 10 reads and 10 writes provisioned. Besides the
+  job items: a queue entry per unfinished job (its length is the limit of 10),
+  a pointer to the latest result for each upload and settings (in place of
+  SQLite's lookup), profiles, and the tally of corrections (decision 045).
+  The job, with its result, is gzipped: a 2,000-note result with two
+  alternatives is well under 100 KB.
+- Several copies can run at once, so a job counts as dead only once it hasn't
+  moved for 15 minutes (Lambda's longest run); each cold start fails those.
+  A job delivered twice runs once: a finished job is skipped.
+- Upload keys are `uploads/<32 hex><extension>`, made by the API. Only keys of
+  that shape, with the extension of the file name sent, are fetched, so a
+  client can't name another object in the bucket. S3's upload policy caps the
+  size, and the API checks it again.
+- Mangum's lifespan is off (it would run on every request); the handler
+  tidies up once per cold start instead.
+- On a server nothing changes: the health check says `"uploads": "form"`, and
+  the site sends the file in the form as before.
+
+---
 
 ## 045 — Keep a tally of corrections past the job's week
 

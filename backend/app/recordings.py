@@ -7,9 +7,11 @@ Both raise ``RecordingsError`` when the storage itself fails.
 from __future__ import annotations
 
 import logging
+import re
 import shutil
+import uuid
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 log = logging.getLogger(__name__)
 
@@ -27,6 +29,10 @@ class Recordings(Protocol):
 
     def delete(self, name: str) -> None:
         """Delete the recording; nothing happens if it's already gone."""
+        ...
+
+    def link(self, name: str, content_type: str) -> str | None:
+        """A short-lived address the browser can download the recording from, or None to send it ourselves."""
         ...
 
 
@@ -55,6 +61,9 @@ class LocalRecordings:
             (self._folder / name).unlink(missing_ok=True)
         except OSError as exc:
             raise RecordingsError(f"can't delete {name}") from exc
+
+    def link(self, name: str, content_type: str) -> str | None:
+        return None
 
 
 class S3Recordings:
@@ -95,3 +104,72 @@ class S3Recordings:
             self._client.delete_object(**self._where(name))
         except Exception as exc:
             raise RecordingsError(f"can't delete {name} from S3") from exc
+
+    def link(self, name: str, content_type: str) -> str | None:
+        """A presigned download: Lambda can't send more than 6 MB itself (decision 044)."""
+        try:
+            return self._client.generate_presigned_url(
+                "get_object", ExpiresIn=LINK_SECONDS,
+                Params={**self._where(name), "ResponseContentType": content_type, "ResponseCacheControl": "no-store"},
+            )
+        except Exception as exc:
+            raise RecordingsError(f"can't link {name} in S3") from exc
+
+
+LINK_SECONDS = 300
+UPLOAD_KEY = re.compile(r"uploads/[0-9a-f]{32}(\.[a-z0-9]{1,5})")
+
+
+class S3Uploads:
+    """Uploads that go from the browser straight to S3 (decision 044).
+
+    The API hands out a presigned POST for a key it makes up, with the size
+    limit in S3's own policy, then fetches the file by that key. Only keys of
+    that shape are fetched, so a client can't name another object in the
+    bucket. Unclaimed uploads are deleted by the bucket's lifecycle rule.
+    """
+
+    PREFIX = "uploads/"
+
+    def __init__(self, bucket: str, client: Any = None) -> None:
+        if client is None:
+            import boto3
+
+            client = boto3.client("s3")
+        self._bucket, self._client = bucket, client
+
+    def offer(self, suffix: str, max_bytes: int) -> dict[str, Any]:
+        """Where the browser should POST the file: ``url`` and ``fields``, and the ``upload`` key to send back."""
+        key = f"{self.PREFIX}{uuid.uuid4().hex}{suffix}"
+        try:
+            post = self._client.generate_presigned_post(
+                self._bucket, key, ExpiresIn=LINK_SECONDS, Conditions=[["content-length-range", 1, max_bytes]]
+            )
+        except Exception as exc:
+            raise RecordingsError("can't offer an upload") from exc
+        return {"upload": key, "url": post["url"], "fields": post["fields"]}
+
+    @staticmethod
+    def suffix(key: str) -> str | None:
+        """The key's extension if it's one we handed out, else None."""
+        match = UPLOAD_KEY.fullmatch(key)
+        return match[1] if match else None
+
+    def claim(self, key: str, path: Path, max_bytes: int) -> Literal["claimed", "missing", "too_large"]:
+        """Move the upload to ``path``, deleting it from S3. S3's policy checks the size too; this is in case."""
+        where = {"Bucket": self._bucket, "Key": key}
+        try:
+            head = self._client.head_object(**where)
+            if head["ContentLength"] > max_bytes:
+                self._client.delete_object(**where)
+                return "too_large"
+            body = self._client.get_object(**where)["Body"]
+            with path.open("wb") as out:
+                shutil.copyfileobj(body, out)
+            self._client.delete_object(**where)
+        except Exception as exc:
+            code = getattr(exc, "response", {}).get("Error", {}).get("Code")
+            if code in ("NoSuchKey", "404"):
+                return "missing"
+            raise RecordingsError(f"can't fetch {key} from S3") from exc
+        return "claimed"

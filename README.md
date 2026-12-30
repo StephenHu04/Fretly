@@ -217,7 +217,8 @@ uvicorn app.main:app --reload      # http://localhost:8000/docs lists the endpoi
 
 | Method | Endpoint | What it does |
 |---|---|---|
-| POST | `/api/transcriptions` | Upload one recording (form field `file`). Returns the job at once (202) |
+| POST | `/api/transcriptions` | Upload one recording (form field `file`, or `upload` and `filename` after `/api/uploads`). Returns the job at once (202) |
+| POST | `/api/uploads` | On Lambda only (`/api/health` says `"uploads": "s3"`): a presigned S3 upload for `{"filename": ...}` (decision 044) |
 | GET | `/api/transcriptions/{id}` | The job: status, file name, length, settings, error |
 | GET | `/api/transcriptions/{id}/status` | Just the stage, and whether it's finished |
 | GET | `/api/transcriptions/{id}/result` | The tab, its notes with string and fret, which notes sound together (`beats`), metrics, and up to two `alternatives` (409 until done) |

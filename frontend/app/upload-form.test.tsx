@@ -30,6 +30,9 @@ async function renderForm() {
   return screen.getByLabelText("Recording");
 }
 
+/** What a server that takes the file in the form says about itself (asked before each upload). */
+const HEALTH = () => Response.json({ status: "ok", model_loaded: true, uploads: "form" });
+
 /** fetch that answers each call in turn, and records what was sent. */
 function serve(...answers: Response[]) {
   const fetch = vi.fn(async () => answers.shift() ?? Response.json({}, { status: 500 }));
@@ -53,7 +56,7 @@ it("refuses a wrong file and keeps the button off", async () => {
 });
 
 it("sends the recording with the chosen settings, then opens the job", async () => {
-  const fetch = serve(Response.json({ id: "job1" }, { status: 202 }));
+  const fetch = serve(HEALTH(), Response.json({ id: "job1" }, { status: 202 }));
   const user = userEvent.setup();
   const input = await renderForm();
   await user.upload(input, audio());
@@ -67,7 +70,7 @@ it("sends the recording with the chosen settings, then opens the job", async () 
   await user.click(screen.getByRole("button", { name: "Make the tab" }));
 
   await waitFor(() => expect(push).toHaveBeenCalledWith("/job?id=job1"));
-  const body = (fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body as FormData;
+  const body = (fetch.mock.calls[1] as unknown as [string, RequestInit])[1].body as FormData;
   expect(body.get("max_fret")).toBe("19");
   expect(body.get("style")).toBe("lead");
   expect(body.get("chords")).toBe("true");
@@ -91,7 +94,7 @@ it("starts from the saved settings", async () => {
 });
 
 it("shows the server's message when the upload is refused", async () => {
-  serve(Response.json({ error: { code: "busy", message: "Too many recordings are waiting right now." } }, { status: 503 }));
+  serve(HEALTH(), Response.json({ error: { code: "busy", message: "Too many recordings are waiting right now." } }, { status: 503 }));
   const user = userEvent.setup();
   await user.upload(await renderForm(), audio());
   await user.click(screen.getByRole("button", { name: "Make the tab" }));
@@ -101,7 +104,11 @@ it("shows the server's message when the upload is refused", async () => {
 
 it("stores a sound profile, sends its ID, and turns chords off", async () => {
   localStorage.setItem("fretly.settings", JSON.stringify({ chords: true }));
-  const fetch = serve(Response.json({ id: PROFILE_ID, tuning: [], info: {} }), Response.json({ id: "job2" }, { status: 202 }));
+  const fetch = serve(
+    Response.json({ id: PROFILE_ID, tuning: [], info: {} }),
+    HEALTH(),
+    Response.json({ id: "job2" }, { status: 202 }),
+  );
   const user = userEvent.setup();
   const input = await renderForm();
   await user.upload(screen.getByLabelText("Sound profile"), new File(["{}"], "my-guitar.json", { type: "application/json" }));
@@ -114,7 +121,7 @@ it("stores a sound profile, sends its ID, and turns chords off", async () => {
   await user.upload(input, audio());
   await user.click(screen.getByRole("button", { name: "Make the tab" }));
   await waitFor(() => expect(push).toHaveBeenCalledWith("/job?id=job2"));
-  const body = (fetch.mock.calls[1] as unknown as [string, RequestInit])[1].body as FormData;
+  const body = (fetch.mock.calls[2] as unknown as [string, RequestInit])[1].body as FormData;
   expect(body.get("profile")).toBe(PROFILE_ID);
   expect(body.get("chords")).toBe("false");
 });

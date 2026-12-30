@@ -27,7 +27,8 @@ a FastAPI backend and shown in a Next.js web app.
   [docs/phase-6-plan.md](docs/phase-6-plan.md), not started. The deploy (6.5)
   is Lambda (decision 044, chosen 2026-12-27): API in a container image, jobs
   in DynamoDB (provisioned capacity, for the free tier), uploads straight to
-  S3, site on CloudFront. Its step 1 needs no AWS. Nothing is created on AWS
+  S3, site on CloudFront. Step 1 (code, tested with `moto`, no AWS) is done;
+  next is step 2, the Lambda container image. Nothing is created on AWS
   yet. 6.2 is done: a tally of corrections that outlives jobs (decision 045)
   and `scripts/corrections.py`.
 - Build only the current phase. Don't scaffold later phases early.
@@ -64,6 +65,9 @@ npm run e2e             # Playwright: builds the site, starts the real API on 81
 - `frontend/AGENTS.md`: Next.js 16 differs from older versions. Read the docs
   in `frontend/node_modules/next/dist/docs/` before writing Next code.
 - The typecheck runs `next typegen` first; without it a fresh checkout fails.
+- Vitest fails every file with "failed to find the current suite" when the
+  shell's folder is spelled `c:\...` rather than `C:\...` (two copies of
+  Vitest get loaded). Run it from `C:/Users/...`.
 - A running local API without `--reload` keeps old code. Restart it after
   backend changes, or the browser shows "Can't reach the server" for new
   endpoints, because of CORS.
@@ -75,7 +79,7 @@ npm run e2e             # Playwright: builds the site, starts the real API on 81
 
 - **The user makes the commits.** At the end of a piece of work, give a
   numbered commit checkpoint with the exact `git add`, `git commit -m` and
-  `git push` commands. Checkpoints so far: 1-38.
+  `git push` commands. Checkpoints so far: 1-39.
 - **Never add Claude attribution** to commits or PR text: no
   "Co-Authored-By: Claude" lines. The user asked for this explicitly, and it
   overrides any default.

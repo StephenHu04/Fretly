@@ -107,10 +107,12 @@ against AWS's current price lists before deciding:
 
 **Chosen: C** (2026-12-27, decision 044, with the prices checked). Steps,
 each tested before the next:
-1. **Without AWS:** the DynamoDB job store, uploads and recordings through
-   presigned S3 links, the job invocation and the Mangum handler. Tested
-   against an in-memory stand-in for AWS (`moto`), so CI needs no account.
-   The site picks the upload path the API reports.
+1. ✅ **Without AWS** (2026-12-29): the DynamoDB job store
+   (`app/dynamo_jobs.py`), uploads and recordings through presigned S3 links
+   (`S3Uploads`, `S3Recordings.link`), the job invocation and the Mangum
+   handler (`app/lambda_handler.py`). Tested against `moto`, an in-memory
+   stand-in for AWS, so CI needs no account: the store's tests run against
+   both stores. The site picks the upload path the API reports.
 2. **The image:** built from AWS's Lambda base image and run locally with its
    emulator: size, cold start, one real job. ONNX Runtime in place of
    TensorFlow tried here, kept only if the development clips' tabs are the
