@@ -1,0 +1,67 @@
+# Exact versions for the Lambda image (Dockerfile.lambda, decision 044): Linux x86_64, Python 3.11.
+# requirements-linux.lock without TensorFlow and what only it needs, plus ONNX Runtime, which
+# runs the same Basic Pitch model (the tabs on the development clips are identical: decision 046).
+# basic-pitch declares TensorFlow as a requirement on Linux, so install with --no-deps.
+# awslambdaric (and its simplejson and snapshot-restore-py) lets this non-AWS base image run on Lambda.
+# Made 2026-12-29 from the installed packages' requirements, with the versions of requirements-linux.lock.
+annotated-doc==0.0.7
+annotated-types==0.8.0
+anyio==4.16.0
+audioread==3.1.0
+awslambdaric==4.2.3
+basic-pitch==0.4.0
+boto3==1.45.5
+botocore==1.45.5
+certifi==2026.10.23
+cffi==2.1.1
+charset-normalizer==3.5.2
+click==8.5.1
+cloudpickle==3.1.2
+decorator==5.3.1
+fastapi==0.165.2
+flatbuffers==25.12.19
+h11==0.16.0
+idna==3.20
+importlib-resources==7.1.0
+jmespath==1.1.0
+joblib==1.6.0
+lazy-loader==0.6
+librosa==0.11.0
+llvmlite==0.50.0
+mangum==0.22.0
+mido==1.3.3
+mir-eval==0.8.2
+msgpack==1.2.4
+narwhals==2.28.0
+numba==0.68.1
+numpy==1.26.4
+onnxruntime==1.32.0
+opentelemetry-api==1.46.1
+packaging==26.3
+platformdirs==4.14.5
+pooch==1.9.0
+pretty-midi==0.2.11.post0
+protobuf==4.25.9
+pycparser==3.12
+pydantic==2.14.4
+pydantic-core==2.50.5
+python-dateutil==4.0.0
+python-multipart==0.0.34
+requests==2.34.2
+resampy==0.4.2
+s3transfer==0.19.4
+scikit-learn==1.9.1
+scipy==1.17.1
+setuptools==81.0.0
+simplejson==4.3.0
+six==1.17.0
+snapshot-restore-py==1.0.0
+soundfile==0.13.1
+soxr==1.1.0
+starlette==1.10.0
+threadpoolctl==3.8.0
+typing-extensions==4.16.0
+typing-inspection==0.4.5
+tzdata==2026.6
+urllib3==2.8.0
+uvicorn==0.56.0

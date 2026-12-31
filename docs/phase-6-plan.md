@@ -113,10 +113,24 @@ each tested before the next:
    handler (`app/lambda_handler.py`). Tested against `moto`, an in-memory
    stand-in for AWS, so CI needs no account: the store's tests run against
    both stores. The site picks the upload path the API reports.
-2. **The image:** built from AWS's Lambda base image and run locally with its
-   emulator: size, cold start, one real job. ONNX Runtime in place of
-   TensorFlow tried here, kept only if the development clips' tabs are the
-   same.
+2. **The image** (built 2026-12-29, decision 046; CI's numbers to come):
+   `backend/Dockerfile.lambda`, run with AWS's emulator: size, cold start,
+   one real job. There's no Docker on the laptop, so CI's `lambda` job builds
+   and measures it. ONNX Runtime in place of TensorFlow tried here. Changed
+   while building: the base is the same Debian image as `Dockerfile` (same
+   FFmpeg), with AWS's `awslambdaric`, not AWS's Lambda base image.
+   - **Rule for ONNX, fixed 2026-12-29 before running it:** on every
+     development clip with a reference tab (`samples/audio_clips/`, and
+     `fresh1-3`; no held-out clip), Fretly's tab and both alternatives must
+     be identical with ONNX and with TensorFlow, at `--max-fret 19`. Notes'
+     times may differ by less than 10 ms if the tabs are the same. Any other
+     difference: TensorFlow stays.
+   - **Result:** met on all 13 clips, identical tabs and alternatives, no
+     change in times; the model loads in 0.1 s against 11.5 s. ONNX is used
+     on Lambda only (docs/evaluation.md).
+   - Left for step 3: on Lambda, `/api/health` says the model isn't loaded
+     until that copy has run a job, so the site's "Server is starting" badge
+     needs another wording there.
 3. **On AWS, asking before each:** the image repository, the tables, the
    function with its role and URL, CORS on the recordings bucket, the site's
    bucket and CloudFront, log retention.

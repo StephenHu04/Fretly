@@ -416,3 +416,25 @@ On an 11-note E minor pentatonic run (E2 to E4, synthesised with harmonics,
   model loading (see [Speed](#speed)).
 
 This is a smoke test, not an accuracy measurement.
+
+## ONNX Runtime against TensorFlow (2026-12-29)
+
+For the Lambda image (decision 046). The rule, fixed before running: the tab
+and both alternatives identical on every development clip with a reference
+tab, at `--max-fret 19`; notes' times within 10 ms.
+
+| | TensorFlow 2.15 | ONNX Runtime 1.32 |
+|---|---|---|
+| Tabs and alternatives, 13 development clips | (reference) | identical on all 13 |
+| Notes' times | (reference) | 0.0 ms difference |
+| Model load (with TensorFlow's import) | 11.5 s | 0.1 s |
+| All 13 clips through the pipeline, model loaded | 7.0 s | 5.0 s |
+
+Clips: `chords_1`, `mixed_1` (chords on), `neck1`, `no_chord1-6`, `pent5`,
+`fresh1-3`. No held-out clip. Laptop, Windows 11, CPU only.
+
+Without TensorFlow installed (a fresh venv from `requirements-lambda.lock`,
+the Lambda handler called in-process, the smoke test's 1.5 s tone): app
+import 1.0 s, first job 6.1 s (mostly importing Basic Pitch and librosa),
+second job 0.2 s. The image's size and its cold start under AWS's emulator
+are reported by CI's `lambda` job.

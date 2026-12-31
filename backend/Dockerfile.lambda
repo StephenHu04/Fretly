@@ -1,0 +1,40 @@
+# The Fretly API for AWS Lambda (decision 044), with ONNX Runtime in place of TensorFlow (decision 046).
+#   docker build -f backend/Dockerfile.lambda -t fretly-lambda backend
+# Under AWS's Runtime Interface Emulator, as the CI's `lambda` job does:
+#   docker run -p 9000:8080 -v ~/.aws-lambda-rie:/aws-lambda --entrypoint /aws-lambda/aws-lambda-rie \
+#     fretly-lambda python -m awslambdaric app.lambda_handler.handler
+# The same Debian base and FFmpeg as Dockerfile, rather than AWS's Amazon Linux
+# image; awslambdaric is what lets Lambda talk to it.
+FROM python:3.11-slim-bookworm
+
+# FFmpeg converts uploads to WAV and reads their length (pipeline/audio_*.py).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
+# Lambda can write only to /tmp: the jobs' files, and Numba's cache (librosa uses it).
+ENV PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    FRETLY_STORAGE_DIR=/tmp/fretly \
+    NUMBA_CACHE_DIR=/tmp/numba
+
+WORKDIR /var/task
+
+# --no-deps: basic-pitch asks for TensorFlow on Linux, and the lock has everything else.
+# Without TensorFlow, Basic Pitch picks its ONNX model; the build fails if it doesn't.
+COPY requirements-lambda.lock .
+RUN pip install --no-deps -r requirements-lambda.lock \
+    && python -c "import importlib.util as u, basic_pitch.inference; from basic_pitch import ICASSP_2022_MODEL_PATH as m; \
+assert u.find_spec('tensorflow') is None and u.find_spec('onnxruntime'), 'want ONNX Runtime, not TensorFlow'; \
+assert str(m).endswith('nmp.onnx'), m; print('model:', m)"
+
+COPY app app
+COPY pipeline pipeline
+COPY tab tab
+# Compiled now (pip did the packages), since Lambda can't write .pyc files and would compile on every cold start.
+RUN python -m compileall -q app pipeline tab
+
+# Lambda runs the image as its own user, not root, so nothing more is needed for that.
+ENTRYPOINT ["python", "-m", "awslambdaric"]
+CMD ["app.lambda_handler.handler"]

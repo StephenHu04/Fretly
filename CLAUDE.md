@@ -12,7 +12,7 @@ a FastAPI backend and shown in a Next.js web app.
 
 - [PROJECT_SPEC.md](PROJECT_SPEC.md): specification and the 6-phase roadmap
 - [docs/architecture.md](docs/architecture.md): how it fits together, against the plan
-- [docs/decisions.md](docs/decisions.md): every technical decision, numbered (001-045 so far)
+- [docs/decisions.md](docs/decisions.md): every technical decision, numbered (001-046 so far)
 - [docs/evaluation.md](docs/evaluation.md): all measured results, with dates
 - `docs/phase-N-plan.md`: the plan and status of each phase
 
@@ -24,12 +24,14 @@ a FastAPI backend and shown in a Next.js web app.
   MIDI and PDF export) was checked against its acceptance criteria in
   docs/phase-5-plan.md, which also lists the limits carried forward.
 - **Phase 6** (evaluation, polish, deployment) is planned in
-  [docs/phase-6-plan.md](docs/phase-6-plan.md), not started. The deploy (6.5)
+  [docs/phase-6-plan.md](docs/phase-6-plan.md), under way. The deploy (6.5)
   is Lambda (decision 044, chosen 2026-12-27): API in a container image, jobs
   in DynamoDB (provisioned capacity, for the free tier), uploads straight to
-  S3, site on CloudFront. Step 1 (code, tested with `moto`, no AWS) is done;
-  next is step 2, the Lambda container image. Nothing is created on AWS
-  yet. 6.2 is done: a tally of corrections that outlives jobs (decision 045)
+  S3, site on CloudFront. Step 1 (code, tested with `moto`, no AWS) is done.
+  Step 2, the image (`backend/Dockerfile.lambda`, ONNX Runtime in place of
+  TensorFlow, decision 046), is built and measured by CI's `lambda` job,
+  since there's no Docker here; next is step 3, on AWS. Nothing is created
+  on AWS yet. 6.2 is done: a tally of corrections that outlives jobs (decision 045)
   and `scripts/corrections.py`.
 - Build only the current phase. Don't scaffold later phases early.
 
@@ -72,14 +74,17 @@ npm run e2e             # Playwright: builds the site, starts the real API on 81
   backend changes, or the browser shows "Can't reach the server" for new
   endpoints, because of CORS.
 - CI (`.github/workflows/tests.yml`): `backend`, `frontend`, `docker` (all
-  tests inside the image, then a smoke test) and `e2e` (the browser tests
-  against the Docker image).
+  tests inside the image, then a smoke test), `lambda` (the Lambda image
+  under AWS's emulator) and `e2e` (the browser tests against the Docker
+  image).
+- `requirements-lambda.lock` is `requirements-linux.lock` without TensorFlow,
+  plus ONNX Runtime: change a version in one, change it in the other.
 
 ## How the user works
 
 - **The user makes the commits.** At the end of a piece of work, give a
   numbered commit checkpoint with the exact `git add`, `git commit -m` and
-  `git push` commands. Checkpoints so far: 1-39.
+  `git push` commands. Checkpoints so far: 1-41.
 - **Never add Claude attribution** to commits or PR text: no
   "Co-Authored-By: Claude" lines. The user asked for this explicitly, and it
   overrides any default.

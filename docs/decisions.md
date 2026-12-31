@@ -1557,3 +1557,62 @@ the job expired after 7 days, and there would never be much to count.
 - Today the only corrections are the user's own: a small sample, for ideas
   to check against the scored clips, not conclusions.
 - The DynamoDB store (decision 044) needs the same table, with no expiry.
+
+---
+
+## 046 — The Lambda image: ONNX Runtime in place of TensorFlow, on the same Debian base
+
+**Date:** 2026-12-29 · **Status:** Accepted (step 2 of milestone 6.5; the image's numbers come from CI)
+
+**Context.** Decision 044 puts the API in a Lambda container image. TensorFlow
+is most of the existing image and most of its cold start: importing it and
+loading the model took 11.5 s on the laptop. Basic Pitch 0.4.0 ships the same
+model as an ONNX file and runs it with ONNX Runtime when TensorFlow isn't
+installed. The plan (6.5, step 2) fixed the rule before the comparison ran:
+the tabs and both alternatives must be identical on every development clip
+with a reference tab, at `--max-fret 19`, or TensorFlow stays.
+
+**Result of the comparison (2026-12-29).** All 13 development clips
+(`chords_1` and `mixed_1` with chords on, `neck1`, `no_chord1-6`, `pent5`,
+`fresh1-3`; no held-out clip) gave identical tabs and alternatives, and the
+notes' times didn't move (0.0 ms). Model load: TensorFlow 11.5 s (with its
+import), ONNX Runtime 0.1 s. All 13 clips through the pipeline: 7.0 s against
+5.0 s. The rule is met. (The comparison ran ONNX with TensorFlow still
+installed, through Basic Pitch's own model choice; the script was a one-off,
+not kept. Without TensorFlow, Basic Pitch picks the ONNX model by itself,
+which the image's build checks.)
+
+**Decision.**
+- `backend/Dockerfile.lambda` installs `requirements-lambda.lock`: the Linux
+  lock without TensorFlow and the 27 packages only it needs, plus
+  `onnxruntime` 1.32.0, with `--no-deps` because basic-pitch asks for
+  TensorFlow on Linux. The build fails unless TensorFlow is missing, ONNX
+  Runtime is there and Basic Pitch's model path ends in `nmp.onnx`.
+- **Base image: `python:3.11-slim-bookworm`, as `Dockerfile`, not AWS's
+  Lambda base image as the plan said.** Changed while writing it: the same
+  Debian base keeps the same FFmpeg as the image CI already tests, where AWS's
+  Amazon Linux image has no FFmpeg package. `awslambdaric` 4.2.3
+  (Apache-2.0, from AWS) is what makes any image a Lambda one.
+- Lambda can write only to `/tmp`: jobs' files go to `/tmp/fretly`, Numba's
+  cache to `/tmp/numba`, and the code's `.pyc` files are compiled at build.
+- The local server, `Dockerfile` and CI's other jobs keep TensorFlow. Only
+  Lambda runs ONNX.
+- CI's `lambda` job builds the image, reports its size, and runs it under
+  AWS's Runtime Interface Emulator, read-only with only `/tmp` writable and
+  not as root: `scripts/smoke_test_lambda.py` times the first request (the
+  cold start), uploads a tone, catches the function's call to invoke itself
+  with a stand-in for Lambda's Invoke API, sends that event to the function,
+  and checks the tab. No AWS account is needed.
+
+**Consequences.**
+- Two locks to keep in step: a version changed in `requirements-linux.lock`
+  should change in `requirements-lambda.lock` too.
+- On the laptop without TensorFlow (a fresh venv from the Lambda lock, the
+  handler called in-process): the app imported in 1.0 s; the first job took
+  6.1 s, nearly all of it importing Basic Pitch and librosa, and the next
+  0.2 s. On Lambda this lands on the first job of each cold start, not on the
+  first request; to measure there (step 4).
+- On Lambda, `/api/health` reports `model_loaded: false` until that copy of
+  the function has run a job, so the site's "Server is starting" badge would
+  show there for good. To fix before the site is deployed (step 3).
+- The emulator is downloaded at its latest release in CI, not pinned.

@@ -104,6 +104,58 @@ jobs:
         if: always()
         run: docker logs api || true
 
+  # The Lambda image (backend/Dockerfile.lambda, decisions 044 and 046) under
+  # AWS's Runtime Interface Emulator: its size, a cold start and one whole job.
+  # No AWS account: jobs stay in the container's /tmp, and the function's call
+  # to invoke itself goes to the smoke test's stand-in for Lambda's Invoke API.
+  # Read-only, with only /tmp writable, and not root, as on Lambda.
+  lambda:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build the image
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          file: backend/Dockerfile.lambda
+          load: true
+          tags: fretly-lambda:ci
+          cache-from: type=gha,scope=lambda
+          cache-to: type=gha,mode=max,scope=lambda
+
+      - name: Image size
+        run: |
+          docker image inspect fretly-lambda:ci --format '{{.Size}}' \
+            | awk '{printf "Lambda image: %.0f MB uncompressed\n", $1 / 1e6}' | tee -a "$GITHUB_STEP_SUMMARY"
+          docker run --rm --entrypoint sh fretly-lambda:ci -c \
+            "du -sh /usr/local/lib/python3.11/site-packages; pip list 2>/dev/null | grep -i -E 'onnx|tensorflow'"
+
+      - name: Get the emulator
+        run: |
+          mkdir -p ~/.aws-lambda-rie
+          curl -sSfL -o ~/.aws-lambda-rie/aws-lambda-rie \
+            https://github.com/aws/aws-lambda-runtime-interface-emulator/releases/latest/download/aws-lambda-rie
+          chmod +x ~/.aws-lambda-rie/aws-lambda-rie
+
+      - name: Start the function
+        run: >
+          docker run -d --name fn --network host --read-only --tmpfs /tmp --user 10001:10001 --memory 3008m
+          -v ~/.aws-lambda-rie:/aws-lambda:ro --entrypoint /aws-lambda/aws-lambda-rie
+          -e AWS_LAMBDA_FUNCTION_NAME=fretly-api -e AWS_ENDPOINT_URL_LAMBDA=http://127.0.0.1:9100
+          -e AWS_ACCESS_KEY_ID=testing -e AWS_SECRET_ACCESS_KEY=testing -e AWS_DEFAULT_REGION=us-east-2
+          fretly-lambda:ci python -m awslambdaric app.lambda_handler.handler
+
+      - name: A cold start and a whole job
+        working-directory: backend
+        run: python3 -m scripts.smoke_test_lambda --stub-port 9100 | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Function log
+        if: always()
+        run: docker logs fn || true
+
   # The web app and the API together in a real browser (decision 039): the
   # API from the Docker image (real model), the built site, and Playwright.
   e2e:

@@ -1,6 +1,7 @@
 # Only the Dockerfile's COPY lines matter; keep the build context small.
 *
 !requirements-linux.lock
+!requirements-lambda.lock
 !app/
 !pipeline/
 !tab/

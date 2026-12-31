@@ -255,6 +255,12 @@ python backend/scripts/smoke_test_api.py http://127.0.0.1:8000   # upload a tone
 CI builds the image, runs every test inside it, including the real-model
 ones, and runs the smoke test against it. So you don't need Docker locally.
 
+`backend/Dockerfile.lambda` is the image for AWS Lambda (decisions 044 and
+046): the same API with ONNX Runtime in place of TensorFlow, jobs in
+DynamoDB and uploads through S3. CI runs it under AWS's Runtime Interface
+Emulator with `python -m scripts.smoke_test_lambda` (from `backend/`), which
+reports its cold start and runs one job, with no AWS account.
+
 - **Settings:** optional form fields `max_fret` (1-24, default 24), `style`
   (`balanced`, `open` or `lead`) and `chords` (`true` or `false`), as in
   `make_tab.py`, which gives the same tab for the same settings. An invalid
@@ -411,9 +417,12 @@ backend/
   scripts/benchmark_pipeline.py  cold start, inference speed and memory benchmark
   scripts/corrections.py         summary of the corrections players saved
   scripts/smoke_test_api.py      check a running API end to end (CI and deployed servers)
+  scripts/smoke_test_lambda.py   check the Lambda image under AWS's emulator (CI)
   tests/                         pytest suite (fixtures generated at runtime)
   Dockerfile                     the API as a Linux image (decision 032)
   requirements-linux.lock        exact package versions for that image
+  Dockerfile.lambda              the API as an AWS Lambda image, with ONNX Runtime (decision 046)
+  requirements-lambda.lock       exact package versions for that image
 frontend/                        the web app: Next.js, static export (decision 038)
   app/                           pages and components
   lib/api.ts                     typed client for the API
