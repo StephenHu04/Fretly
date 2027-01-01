@@ -1616,6 +1616,14 @@ which the image's build checks.)
   the function has run a job, so the site's "Server is starting" badge would
   show there for good. To fix before the site is deployed (step 3).
 - The emulator is downloaded at its latest release in CI, not pinned.
+- **Measured (2026-12-31):** CI's `lambda` job passed. The image pushed to ECR
+  is 452 MB compressed, inside ECR's 500 MB free for a first year. ECR's scan
+  on push found 5 critical and 128 high findings, all in Debian's packages:
+  FFmpeg 5.1 (3 critical, 99 high), Perl (2 critical), then krb5, SQLite,
+  OpenSSL and glibc. The server image has the same FFmpeg. FFmpeg reads every
+  upload, so this goes to 6.4: a newer Debian (13 has FFmpeg 7.1, which would
+  need the development clips' tabs checked again), or FFmpeg built with only
+  the audio formats Fretly takes.
 
 ---
 

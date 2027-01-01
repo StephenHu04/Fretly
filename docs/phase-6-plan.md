@@ -90,6 +90,11 @@ Before anyone but the owner can reach the API:
 - A spending alert at $1 (the budget exists; check it still alerts).
 - A short privacy note on the site: what's kept, for how long, and how to
   delete it.
+- FFmpeg, which reads every upload: ECR's scan of the Lambda image found
+  3 critical and 99 high findings in Debian 12's FFmpeg 5.1 (2026-12-31,
+  decision 046), and the server image has the same. Options: Debian 13's
+  FFmpeg 7.1 (tabs on the development clips checked again first), or an
+  FFmpeg built with only the formats Fretly takes.
 
 ### 6.5 Deploy the site and the API
 The frontend is a static site, so S3 with CloudFront in front serves it over
@@ -131,8 +136,9 @@ each tested before the next:
    - Left for step 3: on Lambda, `/api/health` says the model isn't loaded
      until that copy has run a job, so the site's "Server is starting" badge
      needs another wording there. Done: `model_loads` (decision 047).
-   - CI's `lambda` job passed (2026-12-31, the user's report); its size and
-     times are still to be copied into decision 046.
+   - CI's `lambda` job passed (2026-12-31, the user's report); its cold
+     start and job time are still to be copied into decision 046. The image
+     is 452 MB compressed in ECR.
 3. **On AWS, asking before each:** the image repository, the tables, the
    function with its role and URL, CORS on the recordings bucket, the site's
    bucket and CloudFront, log retention. Written up 2026-12-31 in
