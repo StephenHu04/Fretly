@@ -156,6 +156,60 @@ jobs:
         if: always()
         run: docker logs fn || true
 
+  # On a push to main, once the `lambda` job has passed: the same image, pushed
+  # to ECR (decision 047) as fretly-api:<commit>. It only pushes: the function
+  # is updated by hand (deploy/aws-lambda/README.md). GitHub signs in to AWS
+  # with a short-lived token for a role that may push to that one repository;
+  # the role's ARN is the repository secret AWS_ROLE_ARN. Without it, the
+  # steps are skipped. The account ID is masked in the logs.
+  publish:
+    needs: lambda
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      ROLE: ${{ secrets.AWS_ROLE_ARN }}
+    steps:
+      - name: Set up yet?
+        if: env.ROLE == ''
+        run: echo "No AWS_ROLE_ARN secret, so nothing is pushed."
+
+      - uses: actions/checkout@v4
+        if: env.ROLE != ''
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        if: env.ROLE != ''
+        with:
+          role-to-assume: ${{ env.ROLE }}
+          aws-region: us-east-2
+          mask-aws-account-id: true
+
+      - id: ecr
+        if: env.ROLE != ''
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - uses: docker/setup-buildx-action@v3
+        if: env.ROLE != ''
+
+      # provenance off: Lambda takes a plain image manifest, not the index
+      # that build attestations would add.
+      - name: Build and push the image
+        if: env.ROLE != ''
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          file: backend/Dockerfile.lambda
+          push: true
+          provenance: false
+          tags: ${{ steps.ecr.outputs.registry }}/fretly-api:${{ github.sha }}
+          cache-from: type=gha,scope=lambda
+
+      - name: Pushed
+        if: env.ROLE != ''
+        run: echo "Pushed fretly-api:${{ github.sha }}" | tee -a "$GITHUB_STEP_SUMMARY"
+
   # The web app and the API together in a real browser (decision 039): the
   # API from the Docker image (real model), the built site, and Playwright.
   e2e:

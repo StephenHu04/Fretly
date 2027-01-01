@@ -1,0 +1,35 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "Jobs",
+      "Effect": "Allow",
+      "Action": ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:DeleteItem", "dynamodb:Query", "dynamodb:BatchWriteItem"],
+      "Resource": "arn:aws:dynamodb:us-east-2:ACCOUNT:table/fretly-jobs"
+    },
+    {
+      "Sid": "RecordingsAndUploads",
+      "Effect": "Allow",
+      "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
+      "Resource": ["arn:aws:s3:::BUCKET/recordings/*", "arn:aws:s3:::BUCKET/uploads/*"]
+    },
+    {
+      "Sid": "MissingIsNotFound",
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::BUCKET"
+    },
+    {
+      "Sid": "StartJobs",
+      "Effect": "Allow",
+      "Action": "lambda:InvokeFunction",
+      "Resource": "arn:aws:lambda:us-east-2:ACCOUNT:function:fretly-api"
+    },
+    {
+      "Sid": "Logs",
+      "Effect": "Allow",
+      "Action": ["logs:CreateLogStream", "logs:PutLogEvents"],
+      "Resource": "arn:aws:logs:us-east-2:ACCOUNT:log-group:/aws/lambda/fretly-api:*"
+    }
+  ]
+}

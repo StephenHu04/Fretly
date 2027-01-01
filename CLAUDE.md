@@ -12,7 +12,7 @@ a FastAPI backend and shown in a Next.js web app.
 
 - [PROJECT_SPEC.md](PROJECT_SPEC.md): specification and the 6-phase roadmap
 - [docs/architecture.md](docs/architecture.md): how it fits together, against the plan
-- [docs/decisions.md](docs/decisions.md): every technical decision, numbered (001-046 so far)
+- [docs/decisions.md](docs/decisions.md): every technical decision, numbered (001-047 so far)
 - [docs/evaluation.md](docs/evaluation.md): all measured results, with dates
 - `docs/phase-N-plan.md`: the plan and status of each phase
 
@@ -30,8 +30,10 @@ a FastAPI backend and shown in a Next.js web app.
   S3, site on CloudFront. Step 1 (code, tested with `moto`, no AWS) is done.
   Step 2, the image (`backend/Dockerfile.lambda`, ONNX Runtime in place of
   TensorFlow, decision 046), is built and measured by CI's `lambda` job,
-  since there's no Docker here; next is step 3, on AWS. Nothing is created
-  on AWS yet. 6.2 is done: a tally of corrections that outlives jobs (decision 045)
+  since there's no Docker here; CI's `lambda` job passed. Step 3, on AWS, is
+  written up in [deploy/aws-lambda/README.md](deploy/aws-lambda/README.md)
+  (decision 047: CI's `publish` job pushes the image); nothing is created on
+  AWS yet. 6.2 is done: a tally of corrections that outlives jobs (decision 045)
   and `scripts/corrections.py`.
 - Build only the current phase. Don't scaffold later phases early.
 
@@ -40,7 +42,7 @@ a FastAPI backend and shown in a Next.js web app.
 ```text
 backend/    Python 3.11: pipeline/ (audio -> notes), tab/ (notes -> tab), app/ (FastAPI), scripts/, tests/
 frontend/   Next.js 16 static export: app/ (pages), lib/ (API client, alphaTex), e2e/ (Playwright), testing/
-deploy/     aws-ec2/: the practice deploy (see its README)
+deploy/     aws-ec2/: the practice deploy; aws-lambda/: the Lambda deploy (see their READMEs)
 samples/    recordings (audio git-ignored) and reference tabs; samples/holdout/ is held out
 ```
 
@@ -75,8 +77,9 @@ npm run e2e             # Playwright: builds the site, starts the real API on 81
   endpoints, because of CORS.
 - CI (`.github/workflows/tests.yml`): `backend`, `frontend`, `docker` (all
   tests inside the image, then a smoke test), `lambda` (the Lambda image
-  under AWS's emulator) and `e2e` (the browser tests against the Docker
-  image).
+  under AWS's emulator), `publish` (pushes that image to ECR, on `main`,
+  once the `AWS_ROLE_ARN` secret exists) and `e2e` (the browser tests
+  against the Docker image).
 - `requirements-lambda.lock` is `requirements-linux.lock` without TensorFlow,
   plus ONNX Runtime: change a version in one, change it in the other.
 
@@ -84,7 +87,7 @@ npm run e2e             # Playwright: builds the site, starts the real API on 81
 
 - **The user makes the commits.** At the end of a piece of work, give a
   numbered commit checkpoint with the exact `git add`, `git commit -m` and
-  `git push` commands. Checkpoints so far: 1-41.
+  `git push` commands. Checkpoints so far: 1-43.
 - **Never add Claude attribution** to commits or PR text: no
   "Co-Authored-By: Claude" lines. The user asked for this explicitly, and it
   overrides any default.

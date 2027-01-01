@@ -1,0 +1,10 @@
+{
+  "rules": [
+    {
+      "rulePriority": 1,
+      "description": "Keep the last 3 images: storage past 500 MB is charged",
+      "selection": {"tagStatus": "any", "countType": "imageCountMoreThan", "countNumber": 3},
+      "action": {"type": "expire"}
+    }
+  ]
+}

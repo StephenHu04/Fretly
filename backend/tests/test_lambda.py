@@ -65,7 +65,8 @@ def test_a_recording_goes_through_s3_and_its_job_runs_in_another_invocation(
 ) -> None:
     invoked: list[str] = []
     client = lambda_client(aws, tmp_path, invoked.append)
-    assert client.get("/api/health").json()["uploads"] == "s3"
+    health = client.get("/api/health").json()
+    assert health["uploads"] == "s3" and health["model_loads"] == "on_demand"
 
     offer = client.post("/api/uploads", json={"filename": "My Riff.wav"}).json()
     assert offer["upload"].startswith("uploads/") and offer["upload"].endswith(".wav")

@@ -22,7 +22,7 @@ measurement, are in [docs/evaluation.md](docs/evaluation.md).
 | 3. Tablature engine | Done except chords (milestone 3.9), which wait for chord recordings ([plan](docs/phase-3-plan.md)) |
 | 4. API and background jobs | Done: jobs in SQLite, recordings in S3, sound profiles, saved corrections. Redis and a load test only if needed ([plan](docs/phase-4-plan.md)) |
 | 5. Web app and tab editor | Done: upload a recording in the browser, follow its stages, see the tab drawn by alphaTab, pick another way to play it, correct notes (hearing each one) and export it ([plan](docs/phase-5-plan.md), [frontend](frontend/README.md)) |
-| 6. Evaluation, polish, deployment | Planned ([plan](docs/phase-6-plan.md)). A practice deploy runs on AWS EC2 ([deploy/aws-ec2](deploy/aws-ec2/README.md), decision 033) |
+| 6. Evaluation, polish, deployment | Under way ([plan](docs/phase-6-plan.md)). A practice deploy runs on AWS EC2 ([deploy/aws-ec2](deploy/aws-ec2/README.md), decision 033). The real one will be Lambda ([deploy/aws-lambda](deploy/aws-lambda/README.md), decisions 044-047) |
 
 ## Documents
 
@@ -236,7 +236,8 @@ curl localhost:8000/api/transcriptions/<id>/status
 curl localhost:8000/api/transcriptions/<id>/result
 ```
 
-`GET /api/health` says whether the server is up and the model is loaded.
+`GET /api/health` says whether the server is up and the model is loaded. On
+Lambda, `"model_loads": "on_demand"`: each copy loads the model with its first job.
 
 Browsers may call the API only from the origins in `FRETLY_CORS_ORIGINS`
 (comma-separated; none by default). The web app is in [frontend/](frontend/README.md).

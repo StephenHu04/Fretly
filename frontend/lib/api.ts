@@ -83,6 +83,8 @@ export interface TabResult extends TabVersion {
 export interface Health {
   status: string;
   model_loaded: boolean;
+  /** "on_demand" on Lambda: each copy loads the model at its first job, so `model_loaded` says little. */
+  model_loads?: "at_start" | "on_demand";
   /** "s3" on Lambda: the file goes straight to S3 first (decision 044). Older servers don't say. */
   uploads?: "form" | "s3";
 }

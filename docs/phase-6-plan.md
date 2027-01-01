@@ -130,10 +130,15 @@ each tested before the next:
      on Lambda only (docs/evaluation.md).
    - Left for step 3: on Lambda, `/api/health` says the model isn't loaded
      until that copy has run a job, so the site's "Server is starting" badge
-     needs another wording there.
+     needs another wording there. Done: `model_loads` (decision 047).
+   - CI's `lambda` job passed (2026-12-31, the user's report); its size and
+     times are still to be copied into decision 046.
 3. **On AWS, asking before each:** the image repository, the tables, the
    function with its role and URL, CORS on the recordings bucket, the site's
-   bucket and CloudFront, log retention.
+   bucket and CloudFront, log retention. Written up 2026-12-31 in
+   `deploy/aws-lambda/README.md` (decision 047): GitHub Actions pushes the
+   image (the user's choice), a new recordings bucket, the function URL
+   limited to itself. Nothing created yet.
 4. **Measured there:** memory, cold start, upload to finished tab. The e2e
    tests run against the deployed site once.
 5. **Updates:** a deploy script (and later perhaps a CI job, which would need

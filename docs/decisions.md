@@ -1616,3 +1616,58 @@ which the image's build checks.)
   the function has run a job, so the site's "Server is starting" badge would
   show there for good. To fix before the site is deployed (step 3).
 - The emulator is downloaded at its latest release in CI, not pinned.
+
+---
+
+## 047 — Setting up the Lambda deploy: GitHub pushes the image, one new bucket, a locked-down URL
+
+**Date:** 2026-12-31 · **Status:** Accepted (the user chose how the image is pushed); nothing created yet
+
+**Context.** Step 3 of milestone 6.5 creates the AWS resources for decision
+044. There's no Docker on the laptop, so something else has to build the image
+and push it to ECR. Two ways were offered: GitHub Actions, or the practice EC2
+server, which has Docker. The user chose GitHub Actions (2026-12-31).
+
+**Decision.** `deploy/aws-lambda/README.md` lists each resource and the
+commands that create it. Each step is run only after asking.
+- **Pushing the image:** GitHub Actions signs in to AWS with OpenID Connect,
+  so no AWS keys are stored in GitHub. The role `fretly-github-push` trusts
+  only `main` of this repository, and it may only push to the `fretly-api`
+  repository in ECR. CI's `publish` job runs after the `lambda` job passes and
+  pushes `fretly-api:<commit>`. Build attestations are off, because Lambda
+  won't take that kind of image manifest. The role's ARN is a repository
+  secret, and the account ID is masked in the logs. The job only pushes:
+  switching the function to a new image is a separate command for now
+  (step 5 may automate it).
+- **ECR:** tags can't be overwritten, images are scanned on push, and only
+  the last 3 are kept, because storage past 500 MB is charged.
+- **A new recordings bucket,** `fretly-lambda-<random>`, not the practice
+  server's. Deleting that server in step 5 then can't touch this one. It
+  deletes `recordings/` after 7 days and unclaimed `uploads/` after 1 day.
+  CORS allows only the site's address, for the browser's upload and for
+  playing a note.
+- **The function's role** may use the table, those two folders of the bucket,
+  invoke this one function, and write its own logs. Nothing else. The log
+  group is created first, kept 14 days.
+- **The function URL** has no sign-in, and gets both permissions that AWS has
+  required since October 2025: `InvokeFunctionUrl`, and `InvokeFunction`
+  limited by `--invoked-via-function-url`. Without that limit, anyone could
+  invoke the function directly with `{"fretly_job": ...}`.
+- **No retries** for the job invocations: a job that crashed would crash
+  again, and it has already been marked failed.
+- **The site:** a private bucket, read only by CloudFront through origin
+  access control. The static export writes `job.html` for `/job`, so a
+  CloudFront Function adds `.html` to paths without an extension. CloudFront
+  Functions have 2 million free invocations a month. Missing files answer
+  with `404.html`. CloudFront's flat-rate free plan is compared in 6.4; this
+  starts on the pay-as-you-go free tier.
+- **`/api/health` says `"model_loads": "on_demand"` on Lambda,** where each
+  copy loads the model with its first job. The site then shows "Server ready"
+  rather than "Server is starting" (the open item from decision 046).
+
+**Consequences.**
+- One more piece on GitHub (the secret) and on AWS (the OIDC provider and its
+  role). The setup outlives the EC2 server.
+- Placeholders in the files are filled in by `sed` when each command runs, so
+  no account ID, bucket name or repository name is written into the
+  repository.

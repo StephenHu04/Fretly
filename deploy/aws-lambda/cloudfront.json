@@ -1,0 +1,33 @@
+{
+  "CallerReference": "fretly-site",
+  "Comment": "Fretly web app",
+  "Enabled": true,
+  "DefaultRootObject": "index.html",
+  "PriceClass": "PriceClass_100",
+  "HttpVersion": "http2and3",
+  "Origins": {
+    "Quantity": 1,
+    "Items": [
+      {
+        "Id": "site",
+        "DomainName": "SITE_BUCKET.s3.us-east-2.amazonaws.com",
+        "OriginAccessControlId": "OAC",
+        "S3OriginConfig": {"OriginAccessIdentity": ""}
+      }
+    ]
+  },
+  "DefaultCacheBehavior": {
+    "TargetOriginId": "site",
+    "ViewerProtocolPolicy": "redirect-to-https",
+    "Compress": true,
+    "CachePolicyId": "658327ea-f89d-4fab-a63d-7e88639e58f6",
+    "FunctionAssociations": {
+      "Quantity": 1,
+      "Items": [{"EventType": "viewer-request", "FunctionARN": "FUNCTION_ARN"}]
+    }
+  },
+  "CustomErrorResponses": {
+    "Quantity": 1,
+    "Items": [{"ErrorCode": 403, "ResponsePagePath": "/404.html", "ResponseCode": "404", "ErrorCachingMinTTL": 60}]
+  }
+}

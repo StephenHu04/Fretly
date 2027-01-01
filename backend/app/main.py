@@ -299,8 +299,14 @@ def create_app(
 
     @app.get("/api/health")
     def health() -> dict[str, Any]:
-        """For the host's health checks: the server answers, and whether the model is loaded yet."""
-        return {"status": "ok", "model_loaded": "predict" in model, "uploads": "form" if uploads is None else "s3"}
+        """For the host's health checks: the server answers, and whether the model is loaded yet.
+
+        On Lambda (``invoke`` given) each copy of the function loads the model at its
+        first job, so ``model_loaded`` says little there: ``model_loads`` says which.
+        """
+        return {"status": "ok", "model_loaded": "predict" in model,
+                "model_loads": "at_start" if invoke is None else "on_demand",
+                "uploads": "form" if uploads is None else "s3"}
 
     def check_extension(filename: str) -> str:
         suffix = Path(filename).suffix.lower()
