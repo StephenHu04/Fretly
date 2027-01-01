@@ -1632,7 +1632,9 @@ server, which has Docker. The user chose GitHub Actions (2026-12-31).
 commands that create it. Each step is run only after asking.
 - **Pushing the image:** GitHub Actions signs in to AWS with OpenID Connect,
   so no AWS keys are stored in GitHub. The role `fretly-github-push` trusts
-  only `main` of this repository, and it may only push to the `fretly-api`
+  only `main` of this repository. GitHub names it with numeric IDs
+  (`owner@<id>/name@<id>`); the first trust, written without them, refused
+  every sign-in and was corrected on 2026-12-31. The role may only push to the `fretly-api`
   repository in ECR. CI's `publish` job runs after the `lambda` job passes and
   pushes `fretly-api:<commit>`. Build attestations are off, because Lambda
   won't take that kind of image manifest. The role's ARN is a repository

@@ -34,7 +34,9 @@ command runs. The real values are never written into the repository.
 ```bash
 export AWS_DEFAULT_REGION=us-east-2 MSYS_NO_PATHCONV=1
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
-REPO=$(git remote get-url origin | sed -E 's#.*github.com[/:]##; s#\.git$##')
+# GitHub names the repository with its numeric IDs: owner@<id>/name@<id> (see below).
+REPO=$(curl -s https://api.github.com/repos/$(git remote get-url origin | sed -E 's#.*github.com[/:]##; s#\.git$##') \
+  | python -c "import json,sys; r=json.load(sys.stdin); print(f\"{r['owner']['login']}@{r['owner']['id']}/{r['name']}@{r['id']}\")")
 fill() { sed "s#ACCOUNT#$ACCOUNT#g; s#REPO#$REPO#g; s#SITE_BUCKET#$SITE_BUCKET#g; s#BUCKET#$BUCKET#g; s#DISTRIBUTION#$DISTRIBUTION#g; s#SITE#$SITE#g; s#OAC#$OAC#g; s#FUNCTION_ARN#$FUNCTION_ARN#g" "$1"; }
 ```
 
@@ -53,6 +55,14 @@ aws ecr put-lifecycle-policy --repository-name fretly-api \
   --lifecycle-policy-text file://deploy/aws-lambda/ecr-lifecycle.json
 aws iam get-role --role-name fretly-github-push --query Role.Arn --output text
 ```
+
+GitHub's sign-in names the repository as `repo:owner@<id>/name@<id>:ref:refs/heads/main`,
+with the numeric IDs of the owner and the repository, so a new repository with
+the same name can't use the role. The trust must match it exactly. If
+GitHub's sign-in is refused, AWS's log shows what GitHub sent:
+`aws cloudtrail lookup-events --lookup-attributes AttributeKey=EventName,AttributeValue=AssumeRoleWithWebIdentity --max-results 1`
+(its `userIdentity.userName`). Put that in the trust with
+`aws iam update-assume-role-policy`.
 
 On GitHub, open the repository's **Settings**, then **Secrets and variables**,
 then **Actions**, and choose **New repository secret**. Name it `AWS_ROLE_ARN`
