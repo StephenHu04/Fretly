@@ -35,6 +35,7 @@ aws = [
 ]
 dev = [
     "httpx2>=2.18,<3",  # FastAPI's test client
+    "mangum>=0.22,<0.23",  # also in `aws`: the Lambda tests need it (moto brings boto3)
     "moto[dynamodb,s3]>=5.2,<6",  # AWS in memory, for the Lambda tests (decision 044)
     "pytest>=8,<10",
     "pytest-cov>=7,<8",  # coverage: pytest --cov
