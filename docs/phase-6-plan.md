@@ -144,9 +144,17 @@ each tested before the next:
    bucket and CloudFront, log retention. Written up 2026-12-31 in
    `deploy/aws-lambda/README.md` (decision 047): GitHub Actions pushes the
    image (the user's choice), a new recordings bucket, the function URL
-   limited to itself. Nothing created yet.
+   limited to itself.
+   - Created 2026-12-31, asking before each: GitHub's sign-in, its push role
+     and the image repository; the table and the recordings bucket; the
+     function's role, its log group and the function, with no URL yet. The
+     URL (and the site) waits for the FFmpeg question in 6.4.
 4. **Measured there:** memory, cold start, upload to finished tab. The e2e
    tests run against the deployed site once.
+   - First numbers (2026-12-31, invoked directly): cold start 1.6 s, a warm
+     job 0.35 s (1.5 s upload to tab), 630 MB. The first job on a new copy
+     took 23 s, mostly Numba compiling; the image now brings that compiled
+     (decision 046), to be measured again.
 5. **Updates:** a deploy script (and later perhaps a CI job, which would need
    its own AWS role). Then the practice EC2 server is deleted, with the
    user's go-ahead.

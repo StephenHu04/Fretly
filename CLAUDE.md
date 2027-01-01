@@ -32,8 +32,10 @@ a FastAPI backend and shown in a Next.js web app.
   TensorFlow, decision 046), is built and measured by CI's `lambda` job,
   since there's no Docker here; CI's `lambda` job passed. Step 3, on AWS, is
   written up in [deploy/aws-lambda/README.md](deploy/aws-lambda/README.md)
-  (decision 047: CI's `publish` job pushes the image); nothing is created on
-  AWS yet. 6.2 is done: a tally of corrections that outlives jobs (decision 045)
+  (decision 047: CI's `publish` job pushes the image). Created 2026-12-31:
+  the push role and ECR repository, the `fretly-jobs` table, the recordings
+  bucket, and the `fretly-api` function with no URL yet. The URL and the
+  site wait for the FFmpeg findings (6.4). 6.2 is done: a tally of corrections that outlives jobs (decision 045)
   and `scripts/corrections.py`.
 - Build only the current phase. Don't scaffold later phases early.
 
@@ -87,7 +89,7 @@ npm run e2e             # Playwright: builds the site, starts the real API on 81
 
 - **The user makes the commits.** At the end of a piece of work, give a
   numbered commit checkpoint with the exact `git add`, `git commit -m` and
-  `git push` commands. Checkpoints so far: 1-43.
+  `git push` commands. Checkpoints so far: 1-46.
 - **Never add Claude attribution** to commits or PR text: no
   "Co-Authored-By: Claude" lines. The user asked for this explicitly, and it
   overrides any default.

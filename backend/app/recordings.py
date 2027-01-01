@@ -66,17 +66,26 @@ class LocalRecordings:
         return None
 
 
+def s3_client() -> Any:
+    """An S3 client whose presigned links name the bucket's region.
+
+    Without ``addressing_style="virtual"``, boto3 signs links for S3's global
+    address, ``<bucket>.s3.amazonaws.com``. A new bucket outside us-east-1 is
+    redirected from there, and a browser's upload fails on the redirect.
+    Credentials and region come from the server's IAM role and environment.
+    """
+    import boto3  # only the server needs it (the "aws" extra)
+    from botocore.config import Config
+
+    return boto3.client("s3", config=Config(connect_timeout=5, read_timeout=30, retries={"total_max_attempts": 3},
+                                            s3={"addressing_style": "virtual"}))
+
+
 class S3Recordings:
     PREFIX = "recordings/"
 
     def __init__(self, bucket: str, client: Any = None) -> None:
-        if client is None:
-            import boto3  # only the server needs it (the "aws" extra)
-            from botocore.config import Config
-
-            # Credentials come from the server's IAM role.
-            client = boto3.client("s3", config=Config(connect_timeout=5, read_timeout=30, retries={"total_max_attempts": 3}))
-        self._bucket, self._client = bucket, client
+        self._bucket, self._client = bucket, client or s3_client()
 
     def _where(self, name: str) -> dict[str, str]:
         return {"Bucket": self._bucket, "Key": self.PREFIX + name}
@@ -132,11 +141,7 @@ class S3Uploads:
     PREFIX = "uploads/"
 
     def __init__(self, bucket: str, client: Any = None) -> None:
-        if client is None:
-            import boto3
-
-            client = boto3.client("s3")
-        self._bucket, self._client = bucket, client
+        self._bucket, self._client = bucket, client or s3_client()
 
     def offer(self, suffix: str, max_bytes: int) -> dict[str, Any]:
         """Where the browser should POST the file: ``url`` and ``fields``, and the ``upload`` key to send back."""

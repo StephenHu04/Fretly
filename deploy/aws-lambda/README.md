@@ -82,7 +82,11 @@ aws s3api put-bucket-lifecycle-configuration --bucket $BUCKET \
   --lifecycle-configuration file://deploy/aws-lambda/s3-lifecycle.json
 ```
 
-### 3. The function and its URL
+### 3. The function, then its URL
+
+Step 3a makes the function, with no URL. Only callers with IAM permission can
+invoke it, so it can be tested directly, with `aws lambda invoke`, before
+anyone else can reach it. Step 3b adds the URL.
 
 `IMAGE` is the commit that CI pushed, from the `publish` job's summary.
 
@@ -100,6 +104,7 @@ aws lambda create-function --function-name fretly-api --package-type Image \
   --environment "Variables={FRETLY_DYNAMODB_TABLE=fretly-jobs,FRETLY_S3_BUCKET=$BUCKET,FRETLY_UPLOADS=s3}"
 # A job that crashed would crash again, and the job is already marked failed: no retries.
 aws lambda put-function-event-invoke-config --function-name fretly-api --maximum-retry-attempts 0
+# 3b: the public URL.
 aws lambda create-function-url-config --function-name fretly-api --auth-type NONE
 aws lambda add-permission --function-name fretly-api --statement-id url \
   --action lambda:InvokeFunctionUrl --principal "*" --function-url-auth-type NONE
@@ -148,7 +153,9 @@ CloudFront takes a few minutes to deploy a new distribution.
 ## Updating
 
 - **The API:** a push to `main` builds and pushes the image. To use it:
-  `aws lambda update-function-code --function-name fretly-api --image-uri $ACCOUNT.dkr.ecr.us-east-2.amazonaws.com/fretly-api:<commit>`
+  `aws lambda update-function-code --function-name fretly-api --image-uri $ACCOUNT.dkr.ecr.us-east-2.amazonaws.com/fretly-api:<commit>`.
+  Lambda caches a new image the first time it runs it, so that first job is
+  slower than later ones.
 - **The site:** run step 5's last three commands. A `/*` invalidation counts
   as one path, and 1,000 paths a month are free.
 

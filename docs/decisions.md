@@ -1624,6 +1624,21 @@ which the image's build checks.)
   upload, so this goes to 6.4: a newer Debian (13 has FFmpeg 7.1, which would
   need the development clips' tabs checked again), or FFmpeg built with only
   the audio formats Fretly takes.
+- **On Lambda (2026-12-31, 2 GB, invoked directly, no URL yet):** a cold
+  start takes 1.6-1.7 s (5.2 s the very first time after the image was
+  deployed), a warm request 0.09 s. A job on a warm copy takes 0.35 s, and
+  1.5 s from upload to finished tab. But the first job on each new copy took
+  22.8 s (47.4 s the first time after deploying), at 627 MB of memory.
+- **Most of that was Numba** compiling librosa's and resampy's code on first
+  use, into a cache in `/tmp` that every new copy starts without. On the
+  laptop without TensorFlow, importing Basic Pitch and the first detection
+  take 22.7 s with an empty cache and 4.0 s with a filled one. So the image's
+  build now runs one job on a tone (`python -m app.warm_up`) with the cache
+  in the image, using generic CPU code (`NUMBA_CPU_NAME=generic`) so it
+  works on Lambda's processors. Each cold start copies it (2.1 MB) to `/tmp`,
+  because Numba reads only a cache it can also write. On the laptop, a fresh
+  process's first job then takes 4.7 s against 16.4 s. To be measured on
+  Lambda once the image is rebuilt.
 
 ---
 
@@ -1671,6 +1686,11 @@ commands that create it. Each step is run only after asking.
   Functions have 2 million free invocations a month. Missing files answer
   with `404.html`. CloudFront's flat-rate free plan is compared in 6.4; this
   starts on the pay-as-you-go free tier.
+- **Links to S3 name the bucket's region** (`<bucket>.s3.us-east-2.amazonaws.com`,
+  boto3's `addressing_style="virtual"`). Found on the first test on Lambda:
+  by default boto3 signed S3's global address, which redirects a new bucket
+  outside us-east-1, so the browser's upload and the recording's playback
+  would fail.
 - **`/api/health` says `"model_loads": "on_demand"` on Lambda,** where each
   copy loads the model with its first job. The site then shows "Server ready"
   rather than "Server is starting" (the open item from decision 046).

@@ -184,3 +184,11 @@ def test_the_handler_sends_requests_to_the_app_and_runs_jobs(
     handler.invoke_self("abc", client=fake)
     assert fake.calls == [{"FunctionName": "fretly-api", "InvocationType": "Event",
                            "Payload": b'{"fretly_job": "abc"}'}]
+
+
+def test_links_name_the_bucket_s_region(aws: dict[str, Any]) -> None:
+    """S3's global address redirects a new bucket's requests, and a browser's upload fails on that."""
+    uploads, recordings = S3Uploads(BUCKET), S3Recordings(BUCKET)
+    host = f"https://{BUCKET}.s3.{REGION}.amazonaws.com/"
+    assert uploads.offer(".wav", 1000)["url"] == host
+    assert recordings.link("abc.wav", "audio/wav").startswith(host + "recordings/abc.wav?")

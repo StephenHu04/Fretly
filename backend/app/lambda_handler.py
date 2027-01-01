@@ -26,6 +26,7 @@ from typing import Any
 from mangum import Mangum
 
 from app.main import create_app
+from app.warm_up import seed_numba_cache
 
 log = logging.getLogger(__name__)
 _lambda: dict[str, Any] = {}
@@ -43,6 +44,7 @@ def invoke_self(job_id: str, client: Any = None) -> None:
                   Payload=json.dumps({"fretly_job": job_id}).encode())
 
 
+seed_numba_cache()  # the code the image's build compiled, so the first job needn't (decision 046)
 app = create_app(invoke=invoke_self)
 app.state.recover()  # once per cold start
 _http = Mangum(app, lifespan="off")

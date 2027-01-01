@@ -13,11 +13,14 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 # Lambda can write only to /tmp: the jobs' files, and Numba's cache (librosa uses it).
+# Generic CPU code, so the cache compiled here works on Lambda's processors.
 ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     FRETLY_STORAGE_DIR=/tmp/fretly \
-    NUMBA_CACHE_DIR=/tmp/numba
+    NUMBA_CACHE_DIR=/tmp/numba \
+    NUMBA_CPU_NAME=generic \
+    FRETLY_NUMBA_SEED=/var/task/numba-cache
 
 WORKDIR /var/task
 
@@ -33,7 +36,11 @@ COPY app app
 COPY pipeline pipeline
 COPY tab tab
 # Compiled now (pip did the packages), since Lambda can't write .pyc files and would compile on every cold start.
-RUN python -m compileall -q app pipeline tab
+# Then one job on a tone, so Numba's compiled code is in the image: without it, the
+# first job on each new copy took about 23 s on Lambda. Cold starts copy it to /tmp.
+RUN python -m compileall -q app pipeline tab \
+    && NUMBA_CACHE_DIR=$FRETLY_NUMBA_SEED python -m app.warm_up \
+    && rm -rf /tmp/fretly
 
 # Lambda runs the image as its own user, not root, so nothing more is needed for that.
 ENTRYPOINT ["python", "-m", "awslambdaric"]
