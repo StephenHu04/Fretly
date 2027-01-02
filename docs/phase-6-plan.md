@@ -154,7 +154,10 @@ each tested before the next:
    - First numbers (2026-12-31, invoked directly): cold start 1.6 s, a warm
      job 0.35 s (1.5 s upload to tab), 630 MB. The first job on a new copy
      took 23 s, mostly Numba compiling; the image now brings that compiled
-     (decision 046), to be measured again.
+     (decision 046).
+   - Again with that image (2027-01-01): the first job on a new copy 9.4 s
+     (9.9 s upload to tab), 525 MB; 36 s only the first time after a deploy,
+     while Lambda reads the new image's files.
 5. **Updates:** a deploy script (and later perhaps a CI job, which would need
    its own AWS role). Then the practice EC2 server is deleted, with the
    user's go-ahead.

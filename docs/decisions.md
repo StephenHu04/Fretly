@@ -1637,8 +1637,14 @@ which the image's build checks.)
   in the image, using generic CPU code (`NUMBA_CPU_NAME=generic`) so it
   works on Lambda's processors. Each cold start copies it (2.1 MB) to `/tmp`,
   because Numba reads only a cache it can also write. On the laptop, a fresh
-  process's first job then takes 4.7 s against 16.4 s. To be measured on
-  Lambda once the image is rebuilt.
+  process's first job then takes 4.7 s against 16.4 s.
+- **Measured on Lambda (2027-01-01, image `6d8cceb`):** the first job on a
+  new copy takes 9.4 s (9.9 s from upload to finished tab), against 22.8 s
+  before, at 525 MB of memory. Right after deploying the image it took
+  36.3 s (37.8 s upload to tab), against 47.4 s: on first use Lambda reads a
+  new image's files from ECR as they're needed, and that costs most of the
+  difference, once per deploy. A cold start took 1.4 s on a new copy (5.8 s
+  the first time after deploying), a warm job 1.8 s from upload to tab.
 
 ---
 
