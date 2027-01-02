@@ -1588,8 +1588,9 @@ which the image's build checks.)
   `onnxruntime` 1.32.0, with `--no-deps` because basic-pitch asks for
   TensorFlow on Linux. The build fails unless TensorFlow is missing, ONNX
   Runtime is there and Basic Pitch's model path ends in `nmp.onnx`.
-- **Base image: `python:3.11-slim-bookworm`, as `Dockerfile`, not AWS's
-  Lambda base image as the plan said.** Changed while writing it: the same
+- **Base image: `python:3.11-slim-bookworm` (`-trixie`, Debian 13, since
+  decision 048), as `Dockerfile`, not AWS's Lambda base image as the plan
+  said.** Changed while writing it: the same
   Debian base keeps the same FFmpeg as the image CI already tests, where AWS's
   Amazon Linux image has no FFmpeg package. `awslambdaric` 4.2.3
   (Apache-2.0, from AWS) is what makes any image a Lambda one.
@@ -1707,3 +1708,37 @@ commands that create it. Each step is run only after asking.
 - Placeholders in the files are filled in by `sed` when each command runs, so
   no account ID, bucket name or repository name is written into the
   repository.
+
+---
+
+## 048 — Debian 13 for both images, for its FFmpeg 7.1
+
+**Date:** 2027-01-01 · **Status:** Accepted (the check's rule was set in the phase 6 plan before running)
+
+**Context.** FFmpeg reads every upload, so it's the part of the image most
+exposed to what strangers send. ECR's scan of the Lambda image (decision
+046) found 3 critical and 99 high findings in Debian 12's FFmpeg 5.1, and
+the server image has the same FFmpeg. Two ways out were planned in 6.4:
+Debian 13, which ships FFmpeg 7.1, or an FFmpeg built with only the audio
+formats Fretly takes.
+
+**Decision.** Both `Dockerfile` and `Dockerfile.lambda` start from
+`python:3.11-slim-trixie` (Debian 13) in place of `-bookworm`, so the server
+and Lambda keep one FFmpeg.
+- **Checked first:** the 13 development clips through the whole pipeline
+  with FFmpeg 5.1 and 7.1 give the same tabs and alternatives on all 13
+  (docs/evaluation.md). The converted audio differs by at most one step in
+  32,768.
+- **Why not a trimmed FFmpeg:** building it means its own build stage, and
+  keeping up with FFmpeg's fixes by hand. Debian's security updates come
+  with rebuilding the image. It stays the fallback if the scan of the new
+  image still finds serious flaws in FFmpeg.
+
+**Consequences.**
+- The scan of the next image says how many findings are left; recorded here
+  once it's in.
+- Everything else in the images moves to Debian 13 too (Perl, krb5, SQLite,
+  OpenSSL, glibc), which had the rest of the findings.
+- The Python packages are the same wheels (manylinux), so the locks don't
+  change. CI's `docker` job runs all the tests inside the server image, and
+  the `lambda` job the smoke test in the Lambda image.

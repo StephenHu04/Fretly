@@ -95,6 +95,17 @@ Before anyone but the owner can reach the API:
   decision 046), and the server image has the same. Options: Debian 13's
   FFmpeg 7.1 (tabs on the development clips checked again first), or an
   FFmpeg built with only the formats Fretly takes.
+  - The check, set 2027-01-01 before running it: the 13 development clips
+    (`samples/audio_clips` and fresh1-3; no held-out clip) go through the
+    whole pipeline with FFmpeg 5.1 (what the server runs now) and 7.1, with
+    Windows builds of each, as the laptop has no Docker. **7.1 is taken if
+    every clip's tab and both alternatives are the same as with 5.1.** If
+    any differ, nothing changes until the user has seen which and how. The
+    laptop's FFmpeg 9.0.2 runs too, for reference only. Prediction: the same
+    tabs on all 13, since the AAC decoder and resampler change little.
+  - Result (2027-01-01): the same tabs and alternatives on all 13, so both
+    images move to Debian 13 (decision 048). To do: ECR's scan of the new
+    image, then the function moved to it.
 
 ### 6.5 Deploy the site and the API
 The frontend is a static site, so S3 with CloudFront in front serves it over

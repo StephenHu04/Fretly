@@ -438,3 +438,21 @@ the Lambda handler called in-process, the smoke test's 1.5 s tone): app
 import 1.0 s, first job 6.1 s (mostly importing Basic Pitch and librosa),
 second job 0.2 s. The image's size and its cold start under AWS's emulator
 are reported by CI's `lambda` job.
+
+## FFmpeg 5.1 against 7.1 (2027-01-01)
+
+For the FFmpeg item in 6.4 (decision 048). The rule, fixed before running:
+7.1 is taken if the tab and both alternatives are the same as with 5.1 on
+every development clip, through the whole pipeline at `--max-fret 19`.
+Windows builds (gyan.dev 5.1.2 and 7.1.1; Debian ships 5.1.9 and 7.1.5, the
+same code with fixes on top), ONNX Runtime for the model, on the laptop.
+
+| | FFmpeg 5.1 (Debian 12, until now) | FFmpeg 7.1 (Debian 13) | FFmpeg 9.0.2 (laptop, reference only) |
+|---|---|---|---|
+| Converted audio, 13 clips | (reference) | differs by at most 1 in 32,768 on each | 29-30 samples shorter on each |
+| Tabs and alternatives | (reference) | identical on all 13 | identical on 12; `mixed_1` differs |
+
+Clips as in the ONNX comparison above; no held-out clip. The laptop's
+FFmpeg 9 trims the start of AAC recordings by about 30 samples (1.4 ms)
+more, so `mixed_1`'s tab on the laptop has differed from the server's. The
+scores in this file were measured on the laptop, with its FFmpeg.

@@ -1,9 +1,10 @@
 # The Fretly API with the transcription model, for any Linux host (decision 032).
 #   docker build -t fretly-backend backend
 #   docker run -p 8000:8000 -v fretly-data:/data fretly-backend   # http://localhost:8000/docs
-FROM python:3.11-slim-bookworm
+FROM python:3.11-slim-trixie
 
 # FFmpeg converts uploads to WAV and reads their length (pipeline/audio_*.py).
+# Debian 13 for its FFmpeg 7.1: 12's 5.1 has known flaws, and 7.1 gives the same tabs (decision 048).
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg \
     && rm -rf /var/lib/apt/lists/*
